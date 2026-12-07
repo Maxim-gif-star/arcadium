@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Arcadium
 {
@@ -53,6 +53,35 @@ namespace Arcadium
             _amb.volume = 0.45f;
 
             TryBindFromResources();
+            ApplyVolumes();
+            GameSettings.Changed += ApplyVolumes;
+        }
+
+        void OnDestroy()
+        {
+            GameSettings.Changed -= ApplyVolumes;
+        }
+
+        const float MusicBase = 0.55f;
+        const float SfxBase = 0.9f;
+        const float AmbBase = 0.45f;
+
+        public float MusicSourceVolume { get { return _music != null ? _music.volume : -1f; } }
+        public float SfxSourceVolume { get { return _sfx != null ? _sfx.volume : -1f; } }
+        public float AmbientSourceVolume { get { return _amb != null ? _amb.volume : -1f; } }
+        public bool MusicPlaying { get { return _music != null && _music.isPlaying; } }
+
+        public void StopAmbient()
+        {
+            if (_amb != null) _amb.Stop();
+        }
+
+        /// <summary>Music and SFX/ambience are scaled independently from the saved settings.</summary>
+        public void ApplyVolumes()
+        {
+            if (_music != null) _music.volume = MusicBase * GameSettings.MusicVolume;
+            if (_sfx != null) _sfx.volume = SfxBase * GameSettings.SfxVolume;
+            if (_amb != null) _amb.volume = AmbBase * GameSettings.SfxVolume;
         }
 
         void TryBindFromResources()
