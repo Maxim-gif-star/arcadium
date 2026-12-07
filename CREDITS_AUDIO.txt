@@ -1,0 +1,12 @@
+Arcadium audio credits
+
+Music (CC0):
+"Menacing Otherworld" by Ruskerdax — https://opengameart.org/content/menacing-otherworld
+"The 9th Circle" by Joth — https://opengameart.org/content/the-9th-circle
+"Heavy Boss Battle 1" by MintoDog — https://opengameart.org/content/heavy-boss-battle-1
+"Last One Standing" by Centurion_of_war — https://opengameart.org/content/last-one-standing
+"Cybersecutor" by ShggothSlave — https://opengameart.org/content/cybersecutor
+
+SFX:
+Original generative sketches (ORIG_*) — Arcadium Audio agent, renamed under Assets/Audio/SFX/
+Additional free-library layers listed in project store docs/audio/sfx-map.md (download optionally).
