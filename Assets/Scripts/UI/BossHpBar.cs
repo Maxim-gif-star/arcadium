@@ -10,9 +10,9 @@ namespace Arcadium
     public class BossHpBar : MonoBehaviour
     {
         public BossController boss;
-        public float heightAboveFloor = 11.8f;
+        public float heightAboveFloor = 14.5f;
         public float worldScale = 0.018f;
-        public string bossName = "АРКАВРИК";
+        public string bossName = "ARKAVRIK";
         public bool showScreenBar = true;
 
         class BarUi
@@ -156,7 +156,9 @@ namespace Arcadium
         void LateUpdate()
         {
             if (_worldRoot == null || boss == null) return;
-            _worldRoot.position = boss.transform.position + Vector3.up * heightAboveFloor;
+            Transform follow = boss.platform != null ? boss.platform : boss.transform;
+            float top = boss.platform != null ? ArkavrikRig.CubeCenterY + ArkavrikRig.CubeSize * 0.55f : heightAboveFloor;
+            _worldRoot.position = follow.position + Vector3.up * top;
             var cam = Camera.main;
             if (cam != null) _worldRoot.rotation = cam.transform.rotation;
         }

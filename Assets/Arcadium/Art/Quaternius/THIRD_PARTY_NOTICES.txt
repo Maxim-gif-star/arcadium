@@ -1,0 +1,4 @@
+﻿Quaternius Animated Dinosaur Pack — T-Rex (CC0 1.0 Universal)
+Source: https://quaternius.com/packs/animateddinosaurs.html
+Same Quaternius T-Rex Character Forge (SUYASH STUDIO) embeds (Third-Party Notices).
+File: Trex.glb (animations Idle/Walk/Run/Jump/Attack/Death; bones Tail1, Neck, …)

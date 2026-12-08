@@ -38,6 +38,12 @@ namespace Arcadium
         public float clawReach = 7.5f;
         public float clawHalfAngle = 52f;
 
+        [Header("Flying cube altitudes (local Y of CubePlatform)")]
+        public float hoverIdleY = 1.6f;
+        public float hoverMeleeY = 0.15f;
+        public float hoverLaserY = 7.5f;
+        public float hoverMoveSeconds = 0.55f;
+
         bool _fighting;
         bool _dead;
         Coroutine _ai;
@@ -60,6 +66,7 @@ namespace Arcadium
             if (player == null) player = FindObjectOfType<PlayerCombat>();
             if (rig == null) rig = GetComponentInChildren<ArkavrikRig>();
             if (rig != null && player != null) rig.lookTarget = player.transform;
+            EnsureFlyingCube();
             CacheBases();
             EnsureVisuals();
             EnsureRigVisuals();
@@ -70,8 +77,70 @@ namespace Arcadium
             hp = maxHp;
         }
 
+        /// <summary>Upgrade legacy solid podium into a hollow glowing cube the dino floats inside.</summary>
+        void EnsureFlyingCube()
+        {
+            if (platform == null) return;
+            bool hasAura = false;
+            for (int i = 0; i < platform.childCount; i++)
+            {
+                if (platform.GetChild(i).name == "AuraCube") { hasAura = true; break; }
+            }
+            if (!hasAura)
+            {
+                ArkavrikRig.BuildPlatform(platform);
+                if (rig != null)
+                {
+                    rig.transform.SetParent(platform, true);
+                    rig.transform.localPosition = new Vector3(0f, ArkavrikRig.CubeCenterY - 3.1f, 0f);
+                    if (rig.transform.localScale.x > 0.9f)
+                        rig.transform.localScale = Vector3.one * 0.72f;
+                }
+                platformTop = ArkavrikRig.CubeCenterY;
+                platformHalf = ArkavrikRig.CubeSize * 0.5f;
+            }
+            if (!_hasPlatformBase)
+            {
+                platform.localPosition = new Vector3(platform.localPosition.x, hoverIdleY, platform.localPosition.z);
+            }
+        }
+
+        IEnumerator MoveHover(float targetY, float seconds = -1f)
+        {
+            if (platform == null) yield break;
+            if (seconds < 0f) seconds = hoverMoveSeconds;
+            Vector3 from = platform.localPosition;
+            Vector3 to = new Vector3(from.x, targetY, from.z);
+            if (seconds <= 0.01f)
+            {
+                platform.localPosition = to;
+                _platformBaseLocal = to;
+                _hasPlatformBase = true;
+                yield break;
+            }
+            float t = 0f;
+            while (t < seconds)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.SmoothStep(0f, 1f, t / seconds);
+                platform.localPosition = Vector3.Lerp(from, to, u);
+                yield return null;
+            }
+            platform.localPosition = to;
+            _platformBaseLocal = to;
+            _hasPlatformBase = true;
+        }
+
         void Update()
         {
+            // Flying cube aura: soft hover bob while idle between attacks.
+            if (_fighting && !_dead && rig != null && platform != null && _hasPlatformBase && !rig.Busy)
+            {
+                float floatBob = Mathf.Sin(Time.time * 1.35f) * 0.22f;
+                var p = _platformBaseLocal;
+                platform.localPosition = new Vector3(p.x, p.y + floatBob, p.z);
+            }
+
             if (_dead || bodyBillboard == null || !_hasBodyBase) return;
             if (Time.time < _animLockUntil) return;
 
@@ -748,7 +817,7 @@ namespace Arcadium
 
             if (finaleLine != null)
             {
-                finaleLine.text = "Прости, нас заставили";
+                finaleLine.text = "Forgive us — they forced us";
                 finaleLine.gameObject.SetActive(true);
             }
             if (poisonRainFx != null) poisonRainFx.SetActive(true);
@@ -898,7 +967,8 @@ namespace Arcadium
 
         IEnumerator FightLoop3D()
         {
-            yield return new WaitForSeconds(0.9f);
+            yield return MoveHover(hoverIdleY, 0.8f);
+            yield return new WaitForSeconds(0.4f);
             int last = -1;
             while (!_dead && _fighting)
             {
@@ -916,6 +986,7 @@ namespace Arcadium
                 }
 
                 if (_dead) yield break;
+                yield return MoveHover(hoverIdleY, 0.45f);
                 rig.LockFacing(false);
                 float rest = Mathf.Lerp(1.9f, 1.0f, (wave - 1) / 2f);
                 yield return new WaitForSeconds(rest);
@@ -924,6 +995,8 @@ namespace Arcadium
 
         IEnumerator CubeSlam3D()
         {
+            // Descend into the arena so the player can reach limbs.
+            yield return MoveHover(hoverMeleeY);
             const float tele = 0.9f;
             rig.LockFacing(true);
             StartCoroutine(ShowDisc(12.4f, tele, new Color(1f, 0.25f, 0.35f, 0.2f)));
@@ -988,6 +1061,7 @@ namespace Arcadium
 
         IEnumerator TailSpin3D()
         {
+            yield return MoveHover(hoverMeleeY);
             const float tele = 0.7f;
             rig.LockFacing(true);
             StartCoroutine(ShowDisc(tailReach, tele, new Color(0.75f, 0.25f, 1f, 0.22f)));
@@ -1024,6 +1098,8 @@ namespace Arcadium
 
         IEnumerator Laser3D()
         {
+            // Rise above / outside the pit so the throat laser reads from overhead.
+            yield return MoveHover(hoverLaserY, 0.7f);
             const float wind = 1.05f;
             rig.LockFacing(false);
             if (_laserTelegraph != null) _laserTelegraph.gameObject.SetActive(true);
@@ -1106,6 +1182,7 @@ namespace Arcadium
 
         IEnumerator Claw3D()
         {
+            yield return MoveHover(hoverMeleeY);
             const float wind = 0.85f;
             rig.LockFacing(false);
             _clawWedge.SetActive(true);

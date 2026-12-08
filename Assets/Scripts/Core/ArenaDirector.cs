@@ -42,6 +42,7 @@ namespace Arcadium
         {
             AudioDirector.EnsureExists();
             ResolveRefs();
+            ColosseumBuilder.UpgradeIfNeeded(transform);
             // Older serialized scenes had a deep void kill plane; always keep it tight under the floor.
             if (fallKillY < -0.3f) fallKillY = -0.15f;
             if (fallGraceSeconds > 0.1f) fallGraceSeconds = 0f;
@@ -126,7 +127,7 @@ namespace Arcadium
             if (deathOverlay != null) deathOverlay.SetActive(true);
             if (deathBanner != null)
             {
-                deathBanner.text = "ТЫ ПАЛ\nНажми [" + GameSettings.KeyLabel(GameSettings.Get(GameAction.Super)) + "] — СУПЕР: браслет вернёт тебя в бой";
+                deathBanner.text = "YOU FELL\nPress [" + GameSettings.KeyLabel(GameSettings.Get(GameAction.Super)) + "] — SUPER: the bracelet returns you to the fight";
                 deathBanner.fontSize = 38;
                 deathBanner.horizontalOverflow = HorizontalWrapMode.Overflow;
                 deathBanner.verticalOverflow = VerticalWrapMode.Overflow;

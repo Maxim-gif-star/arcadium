@@ -67,7 +67,9 @@ namespace Arcadium.Editor
                 if (importer.textureType != TextureImporterType.Default) { importer.textureType = TextureImporterType.Default; dirty = true; }
                 if (importer.npotScale != TextureImporterNPOTScale.None) { importer.npotScale = TextureImporterNPOTScale.None; dirty = true; }
                 if (importer.mipmapEnabled) { importer.mipmapEnabled = false; dirty = true; }
-                if (importer.maxTextureSize < 2048) { importer.maxTextureSize = 2048; dirty = true; }
+                // Boot critical path: keep posters ≤1280 so first WebGL payload stays lean.
+                if (importer.maxTextureSize > 1280) { importer.maxTextureSize = 1280; dirty = true; }
+                if (importer.maxTextureSize < 1280) { importer.maxTextureSize = 1280; dirty = true; }
                 if (path.EndsWith(".png") && !importer.alphaIsTransparency) { importer.alphaIsTransparency = true; dirty = true; }
                 if (dirty) importer.SaveAndReimport();
             }
@@ -204,7 +206,16 @@ namespace Arcadium.Editor
             PlayerSettings.WebGL.memorySize = 512;
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
             PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.None;
+            PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.WebGL, ManagedStrippingLevel.High);
+            // First interactive scene must stay lean — MainMenu only.
+            var scenes = new[]
+            {
+                new EditorBuildSettingsScene(MenuPath, true),
+                new EditorBuildSettingsScene(BootPath, true),
+                new EditorBuildSettingsScene(ArenaPath, true)
+            };
+            EditorBuildSettings.scenes = scenes;
         }
 
         static void EnsureHeartIcon()
@@ -327,9 +338,16 @@ namespace Arcadium.Editor
 
         static void BindAudioResources()
         {
-            CopyToResources(AudioRoot + "/Music/menacing-otherworld.mp3", "Resources/bgm_wave1.mp3");
-            CopyToResources(AudioRoot + "/Music/the-9th-circle.mp3", "Resources/bgm_wave2.mp3");
-            CopyToResources(AudioRoot + "/Music/heavy-boss-battle-1.ogg", "Resources/bgm_wave3.ogg");
+            // Heavy music / amb beds → StreamingAssets (async at runtime). Keep only short SFX in Resources.
+            CopyToStreaming("audio/bgm_wave1.mp3", AudioRoot + "/Music/menacing-otherworld.mp3");
+            CopyToStreaming("audio/bgm_wave2.mp3", AudioRoot + "/Music/the-9th-circle.mp3");
+            CopyToStreaming("audio/bgm_wave3.ogg", AudioRoot + "/Music/heavy-boss-battle-1.ogg");
+            CopyToStreaming("audio/amb_poison_rain_loop.wav", AudioRoot + "/SFX/amb_poison_rain_loop.wav");
+            CopyToStreaming("audio/mus_cue_arkavrik_death_bed.wav", AudioRoot + "/SFX/mus_cue_arkavrik_death_bed.wav");
+            DeleteFromResources(
+                "bgm_wave1.mp3", "bgm_wave2.mp3", "bgm_wave3.ogg",
+                "amb_poison_rain_loop.wav", "mus_cue_arkavrik_death_bed.wav");
+
             CopyToResources(AudioRoot + "/SFX/sfx_boss_cube_slam.wav", "Resources/sfx_boss_cube_slam.wav");
             CopyToResources(AudioRoot + "/SFX/sfx_boss_tail_impact.wav", "Resources/sfx_boss_tail_impact.wav");
             CopyToResources(AudioRoot + "/SFX/sfx_boss_laser.wav", "Resources/sfx_boss_laser.wav");
@@ -338,12 +356,29 @@ namespace Arcadium.Editor
             CopyToResources(AudioRoot + "/SFX/sfx_player_curl_reflect.wav", "Resources/sfx_player_curl_reflect.wav");
             CopyToResources(AudioRoot + "/SFX/sfx_ui_heart_lose.wav", "Resources/sfx_ui_heart_lose.wav");
             CopyToResources(AudioRoot + "/SFX/sfx_ui_heart_gain.wav", "Resources/sfx_ui_heart_gain.wav");
-            CopyToResources(AudioRoot + "/SFX/amb_poison_rain_loop.wav", "Resources/amb_poison_rain_loop.wav");
-            CopyToResources(AudioRoot + "/SFX/mus_cue_arkavrik_death_bed.wav", "Resources/mus_cue_arkavrik_death_bed.wav");
             CopyToResources(ArtRoot + "/Cutscenes/WebGL/intro_lo.jpg", "Resources/intro_lo.jpg");
             CopyToResources(ArtRoot + "/Cutscenes/WebGL/confront_lo.jpg", "Resources/confront_lo.jpg");
             CopyToResources(ArtRoot + "/Cutscenes/WebGL/finale_lo.jpg", "Resources/finale_lo.jpg");
             AssetDatabase.Refresh();
+        }
+
+        static void CopyToStreaming(string relativeUnderStreaming, string src)
+        {
+            if (!File.Exists(src)) return;
+            string dst = Path.Combine("Assets/StreamingAssets", relativeUnderStreaming).Replace('\\', '/');
+            Directory.CreateDirectory(Path.GetDirectoryName(dst));
+            File.Copy(src, dst, true);
+        }
+
+        static void DeleteFromResources(params string[] fileNames)
+        {
+            foreach (var name in fileNames)
+            {
+                string path = "Assets/Resources/" + name;
+                if (File.Exists(path)) AssetDatabase.DeleteAsset(path);
+                string meta = path + ".meta";
+                if (File.Exists(meta)) File.Delete(meta);
+            }
         }
 
         static void CopyToResources(string src, string dstUnderAssets)
@@ -724,23 +759,31 @@ namespace Arcadium.Editor
             CreatePointLight(arenaRoot.transform, "BossGlow", new Vector3(0f, 7f, 0f),
                 new Color(0.7f, 0.3f, 1f), 1.6f, 16f);
 
-            // --- Boss: real 3D rig standing on a solid neon cube.
+            // --- Boss: purple T-rex floating inside a glowing cube aura.
             var bossAnchor = new GameObject("BossAnchor");
             bossAnchor.transform.SetParent(arenaRoot.transform);
             bossAnchor.transform.position = Vector3.zero;
 
             var platform = new GameObject("CubePlatform");
             platform.transform.SetParent(bossAnchor.transform, false);
+            platform.transform.localPosition = new Vector3(0f, 1.6f, 0f);
             ArkavrikRig.BuildPlatform(platform.transform);
 
             var rigGo = new GameObject("ArkavrikRig");
             rigGo.transform.SetParent(platform.transform, false);
-            rigGo.transform.localPosition = new Vector3(0f, 1.2f, 0f);
+            // Feet near cube floor; torso fills the glowing shell.
+            rigGo.transform.localPosition = new Vector3(0f, ArkavrikRig.CubeCenterY - 3.1f, 0f);
+            rigGo.transform.localScale = Vector3.one * 0.72f;
             var rig = rigGo.AddComponent<ArkavrikRig>();
 
             var boss = bossAnchor.AddComponent<BossController>();
             boss.platform = platform.transform;
             boss.rig = rig;
+            boss.platformTop = ArkavrikRig.CubeCenterY;
+            boss.platformHalf = ArkavrikRig.CubeSize * 0.5f;
+            boss.hoverIdleY = 1.6f;
+            boss.hoverMeleeY = 0.15f;
+            boss.hoverLaserY = 7.5f;
             boss.maxHp = 40f;
             boss.hp = 40f;
 
@@ -1126,9 +1169,13 @@ namespace Arcadium.Editor
 
         static void WireAudio(AudioDirector audio)
         {
-            audio.wave1Music = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/Music/menacing-otherworld.mp3");
-            audio.wave2Music = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/Music/the-9th-circle.mp3");
-            audio.wave3Music = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/Music/heavy-boss-battle-1.ogg");
+            // Do NOT serialize music / long amb beds into scenes — they live in StreamingAssets
+            // and load async (keeps the first WebGL data blob ~14 MB lighter).
+            audio.wave1Music = null;
+            audio.wave2Music = null;
+            audio.wave3Music = null;
+            audio.poisonRain = null;
+            audio.deathCue = null;
             audio.cubeSlam = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/SFX/sfx_boss_cube_slam.wav");
             audio.tailImpact = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/SFX/sfx_boss_tail_impact.wav");
             audio.laser = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/SFX/sfx_boss_laser.wav");
@@ -1137,8 +1184,6 @@ namespace Arcadium.Editor
             audio.curlReflect = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/SFX/sfx_player_curl_reflect.wav");
             audio.heartLose = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/SFX/sfx_ui_heart_lose.wav");
             audio.heartGain = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/SFX/sfx_ui_heart_gain.wav");
-            audio.poisonRain = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/SFX/amb_poison_rain_loop.wav");
-            audio.deathCue = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioRoot + "/SFX/mus_cue_arkavrik_death_bed.wav");
         }
 
         static void SetBuildSettings()

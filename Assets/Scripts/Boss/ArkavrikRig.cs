@@ -94,16 +94,75 @@ namespace Arcadium
         Coroutine _flash;
         GameObject _mouthGlow;
         TrailRenderer _trailL, _trailR, _trailTail;
+        ArkavrikTrexHost _trex;
+        bool _useQuaternius;
 
         void Awake()
         {
             Build();
+            if (_useQuaternius) StartCoroutine(FinishQuaterniusLoad());
+        }
+
+        IEnumerator FinishQuaterniusLoad()
+        {
+            if (_trex == null) yield break;
+            yield return _trex.EnsureLoaded();
+            if (_trex.Ready)
+            {
+                MouthPoint = _trex.MouthPoint;
+                HeadJoint = _trex.HeadBone;
+                ClawTipL = _trex.ClawTipL;
+                ClawTipR = _trex.ClawTipR;
+                TailTip = _trex.TailTip;
+                if (ClawTipL != null) _trailL = MakeTrail(ClawTipL, new Color(1f, 0.55f, 0.2f, 0.85f), 0.45f, 0.28f);
+                if (ClawTipR != null) _trailR = MakeTrail(ClawTipR, new Color(1f, 0.55f, 0.2f, 0.85f), 0.45f, 0.28f);
+                if (TailTip != null) _trailTail = MakeTrail(TailTip, new Color(0.85f, 0.3f, 1f, 0.8f), 0.9f, 0.45f);
+            }
+            else
+            {
+                // Quaternius missing — fall back to procedural primitives.
+                _useQuaternius = false;
+                _built = false;
+                BuildProcedural();
+            }
         }
 
         public void Build()
         {
             if (_built) return;
             _built = true;
+            _faceYaw = transform.eulerAngles.y;
+
+            _trex = GetComponent<ArkavrikTrexHost>();
+            if (_trex == null) _trex = gameObject.AddComponent<ArkavrikTrexHost>();
+            // Prefer Quaternius T-Rex mesh; procedural stays as fallback if load fails.
+            _useQuaternius = true;
+            ArcFx.SafeTag(gameObject, "Boss");
+            ArcFx.SafeLayer(gameObject, "Boss");
+
+            // Body blocker so the player cannot walk through the boss.
+            var blocker = new GameObject("BodyBlocker");
+            blocker.transform.SetParent(transform, false);
+            blocker.transform.localPosition = new Vector3(0f, 1.6f, 0.2f);
+            var cap = blocker.AddComponent<CapsuleCollider>();
+            cap.direction = 1;
+            cap.radius = 1.1f;
+            cap.height = 3.6f;
+            ArcFx.SafeLayer(blocker, "Boss");
+            var part = blocker.AddComponent<BiteablePart>();
+            part.partId = "torso";
+            part.damageMultiplier = 1.2f;
+
+            // Mouth/claw/tail placeholders until Quaternius finishes loading.
+            MouthPoint = transform;
+            return;
+        }
+
+        void BuildProcedural()
+        {
+            if (_built && !_useQuaternius && _hips != null) return;
+            _built = true;
+            _useQuaternius = false;
             _faceYaw = transform.eulerAngles.y;
 
             var model = new GameObject("Model").transform;
@@ -299,35 +358,86 @@ namespace Arcadium
 
         // ----------------------------------------------------------------- platform (editor/scene build)
 
-        /// <summary>Solid 3D neon cube the boss stands on. Top surface at y = 1.2 above the arena floor.</summary>
+        /// <summary>
+        /// Glowing hollow cube aura the dinosaur floats inside (not a solid box to stand on).
+        /// Cube is centred at local y = CubeCenterY; outer size ≈ CubeSize.
+        /// </summary>
+        public const float CubeCenterY = 4.2f;
+        public const float CubeSize = 7.2f;
+
         public static void BuildPlatform(Transform parent)
         {
-            var dark = ArcFx.Lit(new Color(0.13f, 0.1f, 0.2f), 0.55f, 0.6f);
-            var trim = ArcFx.Lit(new Color(0.2f, 0.16f, 0.3f), 0.5f, 0.6f);
-            var neon = ArcFx.Glow(new Color(0.25f, 0.95f, 1f));
-            var neon2 = ArcFx.Glow(new Color(0.75f, 0.3f, 1f));
+            // Clear any previous solid-box placeholder children (scene rebuild / runtime upgrade).
+            for (int i = parent.childCount - 1; i >= 0; i--)
+            {
+                var ch = parent.GetChild(i);
+                if (ch.name == "ArkavrikRig") continue;
+                ArcFx.Kill(ch.gameObject);
+            }
 
-            ArcFx.Prim(PrimitiveType.Cube, "PlatformBase", parent, new Vector3(0f, 0.6f, 0f), Vector3.zero,
-                new Vector3(5.4f, 1.2f, 5.4f), dark, true, "Arena");
-            ArcFx.Prim(PrimitiveType.Cube, "PlatformCap", parent, new Vector3(0f, 1.15f, 0f), Vector3.zero,
-                new Vector3(5.6f, 0.12f, 5.6f), trim);
+            var shell = ArcFx.Translucent(new Color(0.55f, 0.25f, 0.95f, 0.18f));
+            var neon = ArcFx.Glow(new Color(0.25f, 0.95f, 1f));
+            var neon2 = ArcFx.Glow(new Color(0.85f, 0.3f, 1f));
+            var core = ArcFx.Glow(new Color(0.7f, 0.35f, 1f));
+
+            float half = CubeSize * 0.5f;
+            float cy = CubeCenterY;
+
+            // Thin translucent shell — reads as vehicle/aura, not a podium.
+            var body = ArcFx.Prim(PrimitiveType.Cube, "AuraCube", parent,
+                new Vector3(0f, cy, 0f), Vector3.zero, Vector3.one * CubeSize, shell);
+            var col = body.GetComponent<Collider>();
+            if (col != null) ArcFx.Kill(col);
+
+            // Soft inner glow orb (silhouette behind the dino).
+            ArcFx.Prim(PrimitiveType.Sphere, "AuraCore", parent,
+                new Vector3(0f, cy, 0f), Vector3.zero, Vector3.one * 2.4f, core);
+
+            // Neon edge frame (12 edges of a cube).
+            float e = CubeSize;
+            float t = 0.09f;
+            void Edge(string n, Vector3 pos, Vector3 scale)
+            {
+                ArcFx.Prim(PrimitiveType.Cube, n, parent, pos, Vector3.zero, scale, neon);
+            }
+            // Bottom square
+            Edge("Edge_B_Z+", new Vector3(0f, cy - half, half), new Vector3(e, t, t));
+            Edge("Edge_B_Z-", new Vector3(0f, cy - half, -half), new Vector3(e, t, t));
+            Edge("Edge_B_X+", new Vector3(half, cy - half, 0f), new Vector3(t, t, e));
+            Edge("Edge_B_X-", new Vector3(-half, cy - half, 0f), new Vector3(t, t, e));
+            // Top square
+            Edge("Edge_T_Z+", new Vector3(0f, cy + half, half), new Vector3(e, t, t));
+            Edge("Edge_T_Z-", new Vector3(0f, cy + half, -half), new Vector3(e, t, t));
+            Edge("Edge_T_X+", new Vector3(half, cy + half, 0f), new Vector3(t, t, e));
+            Edge("Edge_T_X-", new Vector3(-half, cy + half, 0f), new Vector3(t, t, e));
+            // Verticals
             for (int i = 0; i < 4; i++)
             {
-                float yaw = i * 90f;
-                var strip = ArcFx.Prim(PrimitiveType.Cube, "PlatformNeonTop" + i, parent, Vector3.zero,
-                    new Vector3(0f, yaw, 0f), new Vector3(5.5f, 0.06f, 0.08f), (i % 2 == 0) ? neon : neon2);
-                strip.transform.localPosition = Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, 1.22f, 2.78f);
-                var low = ArcFx.Prim(PrimitiveType.Cube, "PlatformNeonLow" + i, parent, Vector3.zero,
-                    new Vector3(0f, yaw, 0f), new Vector3(5.45f, 0.08f, 0.06f), (i % 2 == 0) ? neon2 : neon);
-                low.transform.localPosition = Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, 0.3f, 2.72f);
+                float sx = (i == 0 || i == 3) ? -half : half;
+                float sz = (i < 2) ? -half : half;
+                ArcFx.Prim(PrimitiveType.Cube, "Edge_V" + i, parent,
+                    new Vector3(sx, cy, sz), Vector3.zero, new Vector3(t, e, t), (i % 2 == 0) ? neon : neon2);
             }
-            for (int i = 0; i < 4; i++)
+
+            // Magenta corner studs
+            for (int i = 0; i < 8; i++)
             {
-                float yaw = 45f + i * 90f;
-                var corner = ArcFx.Prim(PrimitiveType.Cube, "PlatformCorner" + i, parent, Vector3.zero,
-                    new Vector3(0f, yaw, 0f), new Vector3(0.35f, 1.3f, 0.35f), trim);
-                corner.transform.localPosition = Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, 0.65f, 3.75f);
+                float y = (i < 4) ? cy - half : cy + half;
+                float sx = ((i % 4) == 0 || (i % 4) == 3) ? -half : half;
+                float sz = ((i % 4) < 2) ? -half : half;
+                ArcFx.Prim(PrimitiveType.Cube, "Corner_" + i, parent,
+                    new Vector3(sx, y, sz), Vector3.zero, Vector3.one * 0.28f, neon2);
             }
+
+            var lightGo = new GameObject("AuraLight");
+            lightGo.transform.SetParent(parent, false);
+            lightGo.transform.localPosition = new Vector3(0f, cy, 0f);
+            var l = lightGo.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = new Color(0.75f, 0.4f, 1f);
+            l.intensity = 2.4f;
+            l.range = 14f;
+            l.shadows = LightShadows.None;
         }
 
         // ----------------------------------------------------------------- public animation API
@@ -339,6 +449,7 @@ namespace Arcadium
 
         public void SetMouthGlow(bool on)
         {
+            if (_useQuaternius && _trex != null) { _trex.SetMouthGlow(on); return; }
             if (_mouthGlow != null) _mouthGlow.SetActive(on);
         }
 
@@ -363,11 +474,14 @@ namespace Arcadium
             if (_flash != null) StopCoroutine(_flash);
             _flash = null;
             if (_skin != null) _skin.color = _skinColor;
+            if (_useQuaternius && _trex != null && _trex.Ready) _trex.PlayIdle();
         }
 
         public void HitFlash()
         {
-            if (_skin == null || _dead) return;
+            if (_dead) return;
+            if (_useQuaternius && _trex != null) { _trex.HitFlash(); return; }
+            if (_skin == null) return;
             if (_flash != null) StopCoroutine(_flash);
             _flash = StartCoroutine(FlashRoutine());
         }
@@ -388,18 +502,43 @@ namespace Arcadium
         {
             Busy = true;
             if (a == RigAttack.Laser) SetMouthGlow(true);
+            if (_useQuaternius && _trex != null && _trex.Ready)
+            {
+                if (a == RigAttack.Slam || a == RigAttack.Claw || a == RigAttack.Tail || a == RigAttack.Laser)
+                    _trex.PlayAttack();
+                float t = 0f;
+                while (t < seconds) { t += Time.deltaTime; yield return null; }
+                yield break;
+            }
             yield return BlendTo(PoseFor(a, false), seconds, false);
         }
 
         public IEnumerator Strike(RigAttack a, float seconds)
         {
             Busy = true;
+            if (_useQuaternius && _trex != null && _trex.Ready)
+            {
+                _trex.PlayAttack();
+                float t = 0f;
+                while (t < seconds) { t += Time.deltaTime; yield return null; }
+                yield break;
+            }
             yield return BlendTo(PoseFor(a, true), seconds, a != RigAttack.Tail);
             if (a == RigAttack.Tail && _cur.rootYaw > 180f) _cur.rootYaw -= 360f;
         }
 
         public IEnumerator Recover(float seconds)
         {
+            if (_useQuaternius && _trex != null && _trex.Ready)
+            {
+                float t = 0f;
+                while (t < seconds) { t += Time.deltaTime; yield return null; }
+                _trex.PlayIdle();
+                SetMouthGlow(false);
+                SetTrails(false, false);
+                Busy = false;
+                yield break;
+            }
             yield return BlendTo(new Pose(), seconds, false);
             SetMouthGlow(false);
             SetTrails(false, false);
@@ -412,6 +551,14 @@ namespace Arcadium
             _lockFacing = true;
             SetMouthGlow(false);
             SetTrails(false, false);
+            Busy = true;
+            if (_useQuaternius && _trex != null && _trex.Ready)
+            {
+                _trex.PlayDeath();
+                float t = 0f;
+                while (t < seconds) { t += Time.deltaTime; yield return null; }
+                yield break;
+            }
             var p = new Pose
             {
                 hipsPos = new Vector3(0f, -0.9f, 0.2f),
@@ -431,11 +578,12 @@ namespace Arcadium
                 rootYaw = _cur.rootYaw,
                 rootRoll = 84f
             };
-            Busy = true;
             yield return BlendTo(p, seconds, false);
         }
 
-        public Transform BodyCenter => _hips != null ? _hips.t : transform;
+        public Transform BodyCenter =>
+            _useQuaternius && _trex != null && _trex.HeadBone != null ? _trex.HeadBone
+            : (_hips != null ? _hips.t : transform);
 
         // ----------------------------------------------------------------- internals
 
@@ -566,6 +714,11 @@ namespace Arcadium
                     float want = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
                     _faceYaw = Mathf.MoveTowardsAngle(_faceYaw, want, turnSpeed * Time.deltaTime);
                 }
+            }
+            if (_useQuaternius)
+            {
+                transform.localRotation = Quaternion.Euler(0f, _faceYaw + _cur.rootYaw, _cur.rootRoll);
+                return;
             }
             ApplyPose(_cur, _dead ? 0f : _idleW);
         }

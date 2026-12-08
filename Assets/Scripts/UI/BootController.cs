@@ -80,7 +80,7 @@ namespace Arcadium
             rt.pivot = new Vector2(1f, 0f);
             rt.sizeDelta = new Vector2(520f, 30f);
             rt.anchoredPosition = new Vector2(-24f, 22f);
-            _holdHint.text = "Удерживайте ПРОБЕЛ, чтобы пропустить";
+            _holdHint.text = "Hold Space to skip";
             _holdHint.color = new Color(1f, 1f, 1f, 0.55f);
 
             var barGo = new GameObject("HoldSpaceBar", typeof(RectTransform), typeof(Image));
@@ -283,9 +283,9 @@ namespace Arcadium
                     tex = "cs_cover",
                     lines = new[]
                     {
-                        "Давным-давно началась война.",
-                        "Млекопитающие против рептилий.",
-                        "С самого начала она была неравной."
+                        "Long ago, a war began.",
+                        "Mammals against reptiles.",
+                        "From the start, it was never equal."
                     },
                     z0 = 0.62f, z1 = 0.5f, c0 = new Vector2(0.2f, 0.78f), c1 = new Vector2(0.8f, 0.74f)
                 },
@@ -294,8 +294,8 @@ namespace Arcadium
                     tex = "cs_artifact",
                     lines = new[]
                     {
-                        "Мы пустили в ход сильнейшие артефакты.",
-                        "Но против рептилий устояли лишь ежи."
+                        "We unleashed our strongest artifacts.",
+                        "Against the reptiles, only hedgehogs held the line."
                     },
                     z0 = 1f, z1 = 0.45f, c0 = new Vector2(0.5f, 0.5f), c1 = new Vector2(0.5f, 0.4f)
                 },
@@ -304,12 +304,12 @@ namespace Arcadium
                     tex = "cs_krosh",
                     backdrop = "cs_krosh_backdrop",
                     portrait = true,
-                    namePlate = "ЕЖИДЗЕ\nпозывной «КРОШ»",
+                    namePlate = "EZHIDZE\ncallsign \"KROSH\"",
                     lines = new[]
                     {
-                        "Рядовой Ежидзе. Позывной — КРОШ.",
-                        "Элита среди ежей: лисы-учёные переписали его гены.",
-                        "А фамильный браслет достался ему от предков."
+                        "Private Ezhidze. Callsign — KROSH.",
+                        "Hedgehog elite: fox scientists rewrote his genes.",
+                        "The family bracelet came from his ancestors."
                     },
                     z0 = 0.62f, z1 = 0.5f, c0 = new Vector2(0.35f, 0.5f), c1 = new Vector2(0.6f, 0.5f)
                 },
@@ -318,8 +318,8 @@ namespace Arcadium
                     tex = "cs_second_personality",
                     lines = new[]
                     {
-                        "Я — вторая личность Ежидзе. Я буду вести тебя.",
-                        "Когда станет совсем худо — я нажму на браслет."
+                        "I am Ezhidze's second self. I will guide you.",
+                        "When things get bad — I press the bracelet."
                     },
                     z0 = 0.95f, z1 = 0.55f, c0 = new Vector2(0.5f, 0.5f), c1 = new Vector2(0.55f, 0.4f)
                 },
@@ -328,8 +328,8 @@ namespace Arcadium
                     tex = "cs_cover",
                     lines = new[]
                     {
-                        "Мы дошли до финального босса.",
-                        "Аркаврик ждёт среди руин старого колизея."
+                        "We reached the final boss.",
+                        "Arkavrik waits in the ruins of an old colosseum."
                     },
                     z0 = 0.95f, z1 = 0.5f, c0 = new Vector2(0.5f, 0.5f), c1 = new Vector2(0.5f, 0.62f)
                 },
@@ -339,11 +339,11 @@ namespace Arcadium
                     backdrop = "confront_lo",
                     lines = new[]
                     {
-                        "У ЕЖИДЗЕ ДВА СЕРДЦА. БЕРЕГИ ИХ.",
-                        "WASD — бег.  Пробел — прыжок и двойной прыжок.",
-                        "ЛКМ — укус и удар когтями (только вблизи!).",
-                        "ПКМ — свернуться в шар и отразить удар: +1 сердце.",
-                        "Бей по лапам и хвосту. Прыгай через волны. Не стой на месте."
+                        "EZHIDZE HAS TWO HEARTS. GUARD THEM.",
+                        "WASD — run.  Space — jump and double jump.",
+                        "LMB — bite and claw (melee only!).",
+                        "RMB — curl into a ball and reflect: +1 heart.",
+                        "Hit the legs and tail. Jump the waves. Keep moving."
                     }
                 },
                 new Beat
@@ -351,7 +351,7 @@ namespace Arcadium
                     tex = "confront_lo",
                     lines = new[]
                     {
-                        "Аркаврик, я пришёл договориться."
+                        "Arkavrik, I came to negotiate."
                     },
                     z0 = 0.95f, z1 = 0.6f, c0 = new Vector2(0.5f, 0.5f), c1 = new Vector2(0.5f, 0.5f)
                 }

@@ -15,7 +15,7 @@ namespace Arcadium.Editor
     [InitializeOnLoad]
     public static class ArcadiumAutoBuild
     {
-        const string BuildVersion = "3d-colosseum-v6";
+        const string BuildVersion = "quaternius-trex-v8";
         const string StampFile = "Library/ArcadiumSceneBuild.txt";
 
         static ArcadiumAutoBuild()

@@ -1,12 +1,19 @@
-﻿using UnityEngine;
+﻿using System.Collections;
+using System.IO;
+using UnityEngine;
+using UnityEngine.Networking;
 
 namespace Arcadium
 {
+    /// <summary>
+    /// Combat SFX stay in Resources (small). Music / long amb beds live in StreamingAssets
+    /// and load asynchronously so MainMenu/Boot cold start is not blocked by ~14 MB of BGM.
+    /// </summary>
     public class AudioDirector : MonoBehaviour
     {
         public static AudioDirector Instance { get; private set; }
 
-        [Header("Music")]
+        [Header("Music (filled async from StreamingAssets when possible)")]
         public AudioClip wave1Music;
         public AudioClip wave2Music;
         public AudioClip wave3Music;
@@ -26,6 +33,8 @@ namespace Arcadium
         AudioSource _music;
         AudioSource _sfx;
         AudioSource _amb;
+        int _pendingWave = -1;
+        bool _loadingMusic;
 
         void Awake()
         {
@@ -52,9 +61,10 @@ namespace Arcadium
             _amb.playOnAwake = false;
             _amb.volume = 0.45f;
 
-            TryBindFromResources();
+            TryBindSfxFromResources();
             ApplyVolumes();
             GameSettings.Changed += ApplyVolumes;
+            StartCoroutine(LoadDeferredAudio());
         }
 
         void OnDestroy()
@@ -76,7 +86,6 @@ namespace Arcadium
             if (_amb != null) _amb.Stop();
         }
 
-        /// <summary>Music and SFX/ambience are scaled independently from the saved settings.</summary>
         public void ApplyVolumes()
         {
             if (_music != null) _music.volume = MusicBase * GameSettings.MusicVolume;
@@ -84,11 +93,9 @@ namespace Arcadium
             if (_amb != null) _amb.volume = AmbBase * GameSettings.SfxVolume;
         }
 
-        void TryBindFromResources()
+        void TryBindSfxFromResources()
         {
-            if (wave1Music == null) wave1Music = Resources.Load<AudioClip>("bgm_wave1");
-            if (wave2Music == null) wave2Music = Resources.Load<AudioClip>("bgm_wave2");
-            if (wave3Music == null) wave3Music = Resources.Load<AudioClip>("bgm_wave3");
+            // Keep only short combat/UI clips in Resources so the first WebGL payload stays lean.
             if (cubeSlam == null) cubeSlam = Resources.Load<AudioClip>("sfx_boss_cube_slam");
             if (tailImpact == null) tailImpact = Resources.Load<AudioClip>("sfx_boss_tail_impact");
             if (laser == null) laser = Resources.Load<AudioClip>("sfx_boss_laser");
@@ -97,16 +104,65 @@ namespace Arcadium
             if (curlReflect == null) curlReflect = Resources.Load<AudioClip>("sfx_player_curl_reflect");
             if (heartLose == null) heartLose = Resources.Load<AudioClip>("sfx_ui_heart_lose");
             if (heartGain == null) heartGain = Resources.Load<AudioClip>("sfx_ui_heart_gain");
+
+            // Fallback: if StreamingAssets copy is missing, still pick up legacy Resources music.
+            if (wave1Music == null) wave1Music = Resources.Load<AudioClip>("bgm_wave1");
+            if (wave2Music == null) wave2Music = Resources.Load<AudioClip>("bgm_wave2");
+            if (wave3Music == null) wave3Music = Resources.Load<AudioClip>("bgm_wave3");
             if (poisonRain == null) poisonRain = Resources.Load<AudioClip>("amb_poison_rain_loop");
             if (deathCue == null) deathCue = Resources.Load<AudioClip>("mus_cue_arkavrik_death_bed");
         }
 
+        IEnumerator LoadDeferredAudio()
+        {
+            if (_loadingMusic) yield break;
+            _loadingMusic = true;
+
+            yield return LoadClip("audio/bgm_wave1.mp3", AudioType.MPEG, c => wave1Music = c ?? wave1Music);
+            if (_pendingWave == 1) PlayWaveMusic(1);
+
+            yield return LoadClip("audio/bgm_wave2.mp3", AudioType.MPEG, c => wave2Music = c ?? wave2Music);
+            if (_pendingWave == 2) PlayWaveMusic(2);
+
+            yield return LoadClip("audio/bgm_wave3.ogg", AudioType.OGGVORBIS, c => wave3Music = c ?? wave3Music);
+            if (_pendingWave == 3) PlayWaveMusic(3);
+
+            yield return LoadClip("audio/amb_poison_rain_loop.wav", AudioType.WAV, c => poisonRain = c ?? poisonRain);
+            yield return LoadClip("audio/mus_cue_arkavrik_death_bed.wav", AudioType.WAV, c => deathCue = c ?? deathCue);
+
+            _loadingMusic = false;
+            if (_pendingWave > 0) PlayWaveMusic(_pendingWave);
+        }
+
+        IEnumerator LoadClip(string relativePath, AudioType type, System.Action<AudioClip> assign)
+        {
+            string path = Path.Combine(Application.streamingAssetsPath, relativePath);
+#if UNITY_EDITOR || UNITY_STANDALONE
+            if (!File.Exists(path)) yield break;
+#endif
+            // Uri encodes Cyrillic / spaces correctly (project lives under Хакатончики).
+            string url = path.Contains("://") ? path : new System.Uri(path).AbsoluteUri;
+            using (var req = UnityWebRequestMultimedia.GetAudioClip(url, type))
+            {
+                ((DownloadHandlerAudioClip)req.downloadHandler).streamAudio = true;
+                yield return req.SendWebRequest();
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogWarning("[AudioDirector] Deferred load failed: " + relativePath + " — " + req.error);
+                    yield break;
+                }
+                var clip = DownloadHandlerAudioClip.GetContent(req);
+                if (clip != null) assign(clip);
+            }
+        }
+
         public void PlayWaveMusic(int wave)
         {
+            _pendingWave = wave;
             AudioClip clip = wave switch
             {
                 2 => wave2Music != null ? wave2Music : wave1Music,
-                3 => wave3Music != null ? wave3Music : wave2Music,
+                3 => wave3Music != null ? wave3Music : (wave2Music != null ? wave2Music : wave1Music),
                 _ => wave1Music
             };
             if (clip == null) return;

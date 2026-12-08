@@ -44,6 +44,75 @@ namespace Arcadium
             return root;
         }
 
+        /// <summary>
+        /// Play Mode / legacy scene: replace old cylinder pilasters + cube clutter with classical columns
+        /// and ruined drums without requiring a full scene rebuild.
+        /// </summary>
+        public static void UpgradeIfNeeded(Transform arenaRoot)
+        {
+            if (arenaRoot == null) return;
+            var colo = arenaRoot.Find("Colosseum");
+            if (colo == null) return;
+
+            var decor = colo.Find("PodiumDecor");
+            bool needsColumns = decor != null && decor.Find("Pilaster_0") != null && decor.Find("ColPlinth_0") == null;
+            var debris = colo.Find("CoverAndDebris");
+            bool needsDebris = debris != null && debris.Find("Block_0") != null;
+
+            if (!needsColumns && !needsDebris) return;
+
+            var stone = ArcFx.Lit(new Color(0.34f, 0.29f, 0.38f), 0.12f, 0.1f);
+            var stoneDark = ArcFx.Lit(new Color(0.17f, 0.14f, 0.22f), 0.08f, 0.1f);
+            var stoneLight = ArcFx.Lit(new Color(0.42f, 0.37f, 0.46f), 0.15f, 0.1f);
+
+            if (needsColumns)
+            {
+                for (int i = decor.childCount - 1; i >= 0; i--)
+                {
+                    var ch = decor.GetChild(i);
+                    string n = ch.name;
+                    if (n.StartsWith("Pilaster_") || n.StartsWith("PilasterBase_") || n.StartsWith("PilasterCap_"))
+                        ArcFx.Kill(ch.gameObject);
+                }
+                const int count = 28;
+                float innerFaceR = PlayRadius;
+                for (int i = 0; i < count; i++)
+                {
+                    float seam = (i + 0.5f) / count * Mathf.PI * 2f;
+                    float seamYaw = seam * Mathf.Rad2Deg;
+                    Vector3 colBase = Ring(seam, innerFaceR - 0.15f, 0f);
+                    ArcFx.Prim(PrimitiveType.Cube, "ColPlinth_" + i, decor,
+                        colBase + Vector3.up * 0.22f, new Vector3(0f, seamYaw, 0f),
+                        new Vector3(1.15f, 0.44f, 1.15f), stoneDark);
+                    ArcFx.Prim(PrimitiveType.Cylinder, "ColShaft_" + i, decor,
+                        colBase + Vector3.up * 2.15f, new Vector3(0f, seamYaw, 0f),
+                        new Vector3(0.72f, 1.85f, 0.72f), stoneLight);
+                    for (int f = 0; f < 4; f++)
+                    {
+                        float fa = seam + f * (Mathf.PI * 0.5f);
+                        ArcFx.Prim(PrimitiveType.Cube, "ColFlute_" + i + "_" + f, decor,
+                            Ring(fa, innerFaceR - 0.15f + 0.34f, 2.15f), new Vector3(0f, fa * Mathf.Rad2Deg, 0f),
+                            new Vector3(0.08f, 3.4f, 0.08f), stone);
+                    }
+                    ArcFx.Prim(PrimitiveType.Cylinder, "ColNeck_" + i, decor,
+                        colBase + Vector3.up * 4.05f, new Vector3(0f, seamYaw, 0f),
+                        new Vector3(0.78f, 0.12f, 0.78f), stoneDark);
+                    ArcFx.Prim(PrimitiveType.Cube, "ColAbacus_" + i, decor,
+                        colBase + Vector3.up * 4.35f, new Vector3(0f, seamYaw, 0f),
+                        new Vector3(1.25f, 0.28f, 1.25f), stoneDark);
+                    ArcFx.Prim(PrimitiveType.Cylinder, "ColEchinus_" + i, decor,
+                        colBase + Vector3.up * 4.18f, new Vector3(0f, seamYaw, 0f),
+                        new Vector3(1.05f, 0.16f, 1.05f), stoneLight);
+                }
+            }
+
+            if (needsDebris)
+            {
+                ArcFx.Kill(debris.gameObject);
+                BuildDebris(colo, stoneLight, null);
+            }
+        }
+
         static void SetStatic(GameObject go)
         {
             foreach (var t in go.GetComponentsInChildren<Transform>(true))
@@ -144,18 +213,33 @@ namespace Arcadium
                     Ring(a, faceR - 0.02f, 3.65f), new Vector3(0f, yaw, 0f), new Vector3(1.9f, 0.07f, 0.06f),
                     (i % 2 == 0) ? neonCyan : neonMagenta);
 
-                // Pilaster on the seam between bays.
+                // Classical column: plinth + shaft + capital (reads as colosseum, not raw cylinders).
                 float seam = (i + 0.5f) / count * Mathf.PI * 2f;
                 float seamYaw = seam * Mathf.Rad2Deg;
-                ArcFx.Prim(PrimitiveType.Cylinder, "Pilaster_" + i, decor.transform,
-                    Ring(seam, innerFaceR - 0.2f, 2.1f), new Vector3(0f, seamYaw, 0f),
-                    new Vector3(0.65f, 2.1f, 0.65f), stoneLight);
-                ArcFx.Prim(PrimitiveType.Cube, "PilasterBase_" + i, decor.transform,
-                    Ring(seam, innerFaceR - 0.2f, 0.15f), new Vector3(0f, seamYaw, 0f),
-                    new Vector3(0.95f, 0.3f, 0.95f), stoneDark);
-                ArcFx.Prim(PrimitiveType.Cube, "PilasterCap_" + i, decor.transform,
-                    Ring(seam, innerFaceR - 0.2f, 4.32f), new Vector3(0f, seamYaw, 0f),
-                    new Vector3(1.0f, 0.28f, 1.0f), stoneDark);
+                Vector3 colBase = Ring(seam, innerFaceR - 0.15f, 0f);
+                ArcFx.Prim(PrimitiveType.Cube, "ColPlinth_" + i, decor.transform,
+                    colBase + Vector3.up * 0.22f, new Vector3(0f, seamYaw, 0f),
+                    new Vector3(1.15f, 0.44f, 1.15f), stoneDark);
+                ArcFx.Prim(PrimitiveType.Cylinder, "ColShaft_" + i, decor.transform,
+                    colBase + Vector3.up * 2.15f, new Vector3(0f, seamYaw, 0f),
+                    new Vector3(0.72f, 1.85f, 0.72f), stoneLight);
+                // Fluting suggestion — thin vertical ribs.
+                for (int f = 0; f < 4; f++)
+                {
+                    float fa = seam + f * (Mathf.PI * 0.5f);
+                    ArcFx.Prim(PrimitiveType.Cube, "ColFlute_" + i + "_" + f, decor.transform,
+                        Ring(fa, innerFaceR - 0.15f + 0.34f, 2.15f), new Vector3(0f, fa * Mathf.Rad2Deg, 0f),
+                        new Vector3(0.08f, 3.4f, 0.08f), stone);
+                }
+                ArcFx.Prim(PrimitiveType.Cylinder, "ColNeck_" + i, decor.transform,
+                    colBase + Vector3.up * 4.05f, new Vector3(0f, seamYaw, 0f),
+                    new Vector3(0.78f, 0.12f, 0.78f), stoneDark);
+                ArcFx.Prim(PrimitiveType.Cube, "ColAbacus_" + i, decor.transform,
+                    colBase + Vector3.up * 4.35f, new Vector3(0f, seamYaw, 0f),
+                    new Vector3(1.25f, 0.28f, 1.25f), stoneDark);
+                ArcFx.Prim(PrimitiveType.Cylinder, "ColEchinus_" + i, decor.transform,
+                    colBase + Vector3.up * 4.18f, new Vector3(0f, seamYaw, 0f),
+                    new Vector3(1.05f, 0.16f, 1.05f), stoneLight);
 
                 // Cornice ledge on top (visual only).
                 ArcFx.Prim(PrimitiveType.Cube, "Cornice_" + i, decor.transform,
@@ -277,25 +361,35 @@ namespace Arcadium
 
         static void BuildDebris(Transform root, Material stoneLight, Texture debrisTex)
         {
+            // Cover: ruined column drums / capitals only — no casual cube clutter.
             var debris = new GameObject("CoverAndDebris");
             debris.transform.SetParent(root, false);
             var mat = debrisTex != null ? ArcFx.Lit(new Color(0.4f, 0.36f, 0.42f), 0.15f, 0.05f, debrisTex) : stoneLight;
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 5; i++)
             {
-                float a = (i * 45f + 18f) * Mathf.Deg2Rad;
-                float rad = 8.6f + (i % 3) * 0.8f;
-                float h = 0.7f + (i % 2) * 0.45f;
-                ArcFx.Prim(PrimitiveType.Cube, "Block_" + i, debris.transform,
-                    Ring(a, rad, h * 0.5f), new Vector3(0f, i * 30f, (i % 2) * 4f),
-                    new Vector3(1.5f + (i % 3) * 0.3f, h, 1.2f), mat, true, ArenaLayer);
+                float a = (i * 72f + 22f) * Mathf.Deg2Rad;
+                float rad = 7.8f + (i % 2) * 1.1f;
+                // Stacked broken drums.
+                ArcFx.Prim(PrimitiveType.Cylinder, "Drum_" + i, debris.transform,
+                    Ring(a, rad, 0.35f), new Vector3(8f, i * 25f, 6f),
+                    new Vector3(1.1f, 0.35f, 1.1f), mat, true, ArenaLayer);
+                if (i % 2 == 0)
+                {
+                    ArcFx.Prim(PrimitiveType.Cylinder, "DrumTop_" + i, debris.transform,
+                        Ring(a, rad + 0.15f, 0.85f), new Vector3(-6f, i * 40f, 4f),
+                        new Vector3(0.95f, 0.28f, 0.95f), stoneLight, true, ArenaLayer);
+                }
             }
-            // Toppled columns to hop over.
-            for (int i = 0; i < 4; i++)
+            // Toppled column shafts to hop over (readable cover, not junk primitives).
+            for (int i = 0; i < 3; i++)
             {
-                float a = (i * 90f + 50f) * Mathf.Deg2Rad;
+                float a = (i * 120f + 48f) * Mathf.Deg2Rad;
                 ArcFx.Prim(PrimitiveType.Cylinder, "FallenColumn_" + i, debris.transform,
-                    Ring(a, 6.6f, 0.45f), new Vector3(0f, i * 90f + 30f, 90f),
-                    new Vector3(0.9f, 1.6f, 0.9f), stoneLight, true, ArenaLayer);
+                    Ring(a, 6.4f, 0.42f), new Vector3(0f, i * 90f + 30f, 88f),
+                    new Vector3(0.85f, 1.55f, 0.85f), stoneLight, true, ArenaLayer);
+                ArcFx.Prim(PrimitiveType.Cube, "FallenCap_" + i, debris.transform,
+                    Ring(a + 0.18f, 7.6f, 0.35f), new Vector3(0f, i * 40f, 12f),
+                    new Vector3(1.3f, 0.4f, 1.3f), mat, true, ArenaLayer);
             }
         }
     }

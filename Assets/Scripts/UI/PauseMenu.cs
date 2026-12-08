@@ -84,7 +84,7 @@ namespace Arcadium
                 if (Input.GetKeyDown(KeyCode.Escape))
                 {
                     _waiting = null;
-                    if (_prompt != null) _prompt.text = "Выбор отменён.";
+                    if (_prompt != null) _prompt.text = "Rebind cancelled.";
                     RefreshKeyTexts();
                     return;
                 }
@@ -198,7 +198,7 @@ namespace Arcadium
             }
             if (page == Page.Keys)
             {
-                if (_prompt != null) _prompt.text = "Нажмите на действие, затем на новую клавишу. Esc — отмена.";
+                if (_prompt != null) _prompt.text = "Click an action, then press a new key. Esc to cancel.";
                 RefreshKeyTexts();
             }
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
@@ -251,8 +251,8 @@ namespace Arcadium
         {
             var panel = NewPanel("MenuPanel", new Vector2(520f, 360f));
             AddTitle(panel.transform, "ARCADIUM", 84f);
-            AddButton(panel.transform, "Старт", StartGame);
-            AddButton(panel.transform, "Настройки", () => ShowPage(Page.Settings));
+            AddButton(panel.transform, "Play", StartGame);
+            AddButton(panel.transform, "Settings", () => ShowPage(Page.Settings));
             return panel;
         }
 
@@ -273,41 +273,41 @@ namespace Arcadium
         GameObject BuildMain()
         {
             var panel = NewPanel("MainPanel", new Vector2(460f, 450f));
-            AddTitle(panel.transform, "ПАУЗА");
-            AddButton(panel.transform, "Продолжить", Resume);
-            AddButton(panel.transform, "Настройки", () => ShowPage(Page.Settings));
-            AddButton(panel.transform, "В главное меню", ToMainMenu);
-            AddButton(panel.transform, "Выйти из игры", QuitGame);
+            AddTitle(panel.transform, "PAUSE");
+            AddButton(panel.transform, "Resume", Resume);
+            AddButton(panel.transform, "Settings", () => ShowPage(Page.Settings));
+            AddButton(panel.transform, "Main Menu", ToMainMenu);
+            AddButton(panel.transform, "Quit", QuitGame);
             return panel;
         }
 
         GameObject BuildSettings()
         {
             var panel = NewPanel("SettingsPanel", new Vector2(560f, 470f));
-            AddTitle(panel.transform, "НАСТРОЙКИ");
+            AddTitle(panel.transform, "SETTINGS");
 
-            _musicSlider = AddSliderRow(panel.transform, "Музыка", out _musicValue, v =>
+            _musicSlider = AddSliderRow(panel.transform, "Music", out _musicValue, v =>
             {
                 if (_building) return;
                 GameSettings.MusicVolume = v;
                 RefreshVolumeLabels();
             }, false);
-            _sfxSlider = AddSliderRow(panel.transform, "Звуки (SFX)", out _sfxValue, v =>
+            _sfxSlider = AddSliderRow(panel.transform, "SFX", out _sfxValue, v =>
             {
                 if (_building) return;
                 GameSettings.SfxVolume = v;
                 RefreshVolumeLabels();
             }, true);
 
-            AddButton(panel.transform, "Управление…", () => ShowPage(Page.Keys));
-            AddButton(panel.transform, "Назад", () => ShowPage(Page.Main));
+            AddButton(panel.transform, "Controls…", () => ShowPage(Page.Keys));
+            AddButton(panel.transform, "Back", () => ShowPage(Page.Main));
             return panel;
         }
 
         GameObject BuildKeys()
         {
             var panel = NewPanel("ControlsWindow", new Vector2(700f, 620f), 6f, 20);
-            AddTitle(panel.transform, "УПРАВЛЕНИЕ", 50f);
+            AddTitle(panel.transform, "CONTROLS", 50f);
 
             foreach (var action in GameSettings.AllActions)
             {
@@ -335,20 +335,20 @@ namespace Arcadium
             _prompt.color = Accent;
             _prompt.gameObject.AddComponent<LayoutElement>().preferredHeight = 34f;
 
-            AddButton(panel.transform, "Сбросить по умолчанию", () =>
+            AddButton(panel.transform, "Reset defaults", () =>
             {
                 GameSettings.ResetKeys();
-                _prompt.text = "Управление сброшено.";
+                _prompt.text = "Controls reset.";
                 RefreshKeyTexts();
             }, 46f, 24);
-            AddButton(panel.transform, "Назад", () => ShowPage(Page.Settings), 46f, 24);
+            AddButton(panel.transform, "Back", () => ShowPage(Page.Settings), 46f, 24);
             return panel;
         }
 
         void BeginRebind(GameAction action)
         {
             _waiting = action;
-            if (_prompt != null) _prompt.text = "«" + GameSettings.ActionLabel(action) + "»: нажмите новую клавишу (Esc — отмена)…";
+            if (_prompt != null) _prompt.text = "\"" + GameSettings.ActionLabel(action) + "\": press a new key (Esc to cancel)…";
             RefreshKeyTexts();
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
         }
@@ -612,19 +612,19 @@ namespace Arcadium
             if (_director != null && _director.AwaitingSuper)
             {
                 float pulse = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 6f);
-                _text.text = "Нажми [" + key + "] — СУПЕР";
+                _text.text = "Press [" + key + "] — SUPER";
                 _text.color = new Color(1f, 0.92f, 0.45f, pulse);
                 return;
             }
             float cd = _director != null ? _director.SuperCooldownRemaining : 0f;
             if (cd > 0.05f)
             {
-                _text.text = "[" + key + "] СУПЕР — " + Mathf.CeilToInt(cd) + " с";
+                _text.text = "[" + key + "] SUPER — " + Mathf.CeilToInt(cd) + "s";
                 _text.color = new Color(0.75f, 0.75f, 0.85f, 0.8f);
             }
             else
             {
-                _text.text = "[" + key + "] СУПЕР: браслет — вернуться в бой";
+                _text.text = "[" + key + "] SUPER: bracelet — return to fight";
                 _text.color = new Color(0.55f, 0.95f, 1f, 0.9f);
             }
         }

@@ -49,7 +49,7 @@ namespace Arcadium
             _hint.fontStyle = FontStyle.Bold;
             _hint.alignment = TextAnchor.MiddleCenter;
             _hint.color = new Color(1f, 0.4f, 0.3f, 0.95f);
-            _hint.text = "УКУС!";
+            _hint.text = "BITE!";
             _hint.raycastTarget = false;
             hintGo.GetComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.85f);
             _hint.enabled = false;

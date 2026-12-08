@@ -54,14 +54,14 @@ namespace Arcadium
         {
             switch (a)
             {
-                case GameAction.Forward: return "Вперёд";
-                case GameAction.Back: return "Назад";
-                case GameAction.Left: return "Влево";
-                case GameAction.Right: return "Вправо";
-                case GameAction.Jump: return "Прыжок (двойной)";
-                case GameAction.Bite: return "Атака когтями / укус";
-                case GameAction.Curl: return "Свернуться (отражение)";
-                default: return "СУПЕР (браслет)";
+                case GameAction.Forward: return "Forward";
+                case GameAction.Back: return "Back";
+                case GameAction.Left: return "Left";
+                case GameAction.Right: return "Right";
+                case GameAction.Jump: return "Jump (double)";
+                case GameAction.Bite: return "LMB Attack";
+                case GameAction.Curl: return "RMB Reflect";
+                default: return "Q Super (bracelet)";
             }
         }
 
@@ -165,27 +165,27 @@ namespace Arcadium
         {
             switch (k)
             {
-                case KeyCode.Mouse0: return "ЛКМ";
-                case KeyCode.Mouse1: return "ПКМ";
-                case KeyCode.Mouse2: return "СКМ";
-                case KeyCode.Space: return "Пробел";
-                case KeyCode.LeftShift: return "Shift (лев.)";
-                case KeyCode.RightShift: return "Shift (прав.)";
-                case KeyCode.LeftControl: return "Ctrl (лев.)";
-                case KeyCode.RightControl: return "Ctrl (прав.)";
-                case KeyCode.LeftAlt: return "Alt (лев.)";
-                case KeyCode.RightAlt: return "Alt (прав.)";
+                case KeyCode.Mouse0: return "LMB";
+                case KeyCode.Mouse1: return "RMB";
+                case KeyCode.Mouse2: return "MMB";
+                case KeyCode.Space: return "Space";
+                case KeyCode.LeftShift: return "L-Shift";
+                case KeyCode.RightShift: return "R-Shift";
+                case KeyCode.LeftControl: return "L-Ctrl";
+                case KeyCode.RightControl: return "R-Ctrl";
+                case KeyCode.LeftAlt: return "L-Alt";
+                case KeyCode.RightAlt: return "R-Alt";
                 case KeyCode.Tab: return "Tab";
                 case KeyCode.Return: return "Enter";
-                case KeyCode.UpArrow: return "Стрелка вверх";
-                case KeyCode.DownArrow: return "Стрелка вниз";
-                case KeyCode.LeftArrow: return "Стрелка влево";
-                case KeyCode.RightArrow: return "Стрелка вправо";
+                case KeyCode.UpArrow: return "Up";
+                case KeyCode.DownArrow: return "Down";
+                case KeyCode.LeftArrow: return "Left";
+                case KeyCode.RightArrow: return "Right";
                 case KeyCode.BackQuote: return "`";
                 default:
                     string s = k.ToString();
                     if (s.StartsWith("Alpha")) return s.Substring(5);
-                    if (s.StartsWith("Mouse")) return "Мышь " + s.Substring(5);
+                    if (s.StartsWith("Mouse")) return "Mouse " + s.Substring(5);
                     return s;
             }
         }
