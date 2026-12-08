@@ -8,10 +8,9 @@ using UnityEngine;
 namespace Arcadium
 {
     /// <summary>
-    /// Quaternius CC0 T-Rex (same model Character Forge / SUYASH embeds): purple + cyan Arkavrik look,
-    /// skeletal Idle/Attack/Death, bone hooks for laser/tail/claws.
-    /// Loads assigned prefab, Resources/QuaterniusTrex, or StreamingAssets/models/Trex.glb via glTFast (reflection
-    /// so the project still compiles if the package has not resolved yet).
+    /// Quaternius CC0 T-Rex: purple + cyan Arkavrik look.
+    /// Loads assigned prefab, Resources/QuaterniusTrex, or StreamingAssets/models/Trex.glb via glTFast
+    /// (reflection so Assembly-CSharp compiles before the package resolves). Empty instantiate = fail.
     /// </summary>
     public class ArkavrikTrexHost : MonoBehaviour
     {
@@ -24,7 +23,8 @@ namespace Arcadium
         static readonly Color Magenta = new Color(1f, 0.25f, 0.85f);
 
         public GameObject trexPrefab;
-        public float modelScale = 1.85f;
+        // Base scale before SeatInShell auto-fits feet on floor / torso above rim.
+        public float modelScale = 1.35f;
         public Vector3 modelLocalPosition = Vector3.zero;
         public Vector3 modelLocalEuler = Vector3.zero;
 
@@ -36,6 +36,7 @@ namespace Arcadium
         public Transform ClawTipR { get; private set; }
         public bool Ready { get; private set; }
         public bool Failed { get; private set; }
+        public bool HasVisibleMesh { get; private set; }
 
         Animator _animator;
         Animation _legacy;
@@ -46,66 +47,88 @@ namespace Arcadium
 
         public IEnumerator EnsureLoaded()
         {
-            if (Ready || Failed) yield break;
-            if (_instance != null)
-            {
-                FinishSetup(_instance);
-                yield break;
-            }
+            if (Ready && HasVisibleMesh) yield break;
+            if (Failed) yield break;
+            Ready = false;
+            HasVisibleMesh = false;
 
             if (trexPrefab != null)
             {
                 Spawn(trexPrefab);
-                yield break;
+                if (Ready && HasVisibleMesh) yield break;
             }
 
             var res = Resources.Load<GameObject>(ResourcesPrefab);
             if (res != null)
             {
                 Spawn(res);
-                yield break;
+                if (Ready && HasVisibleMesh) yield break;
             }
 
             string path = Path.Combine(Application.streamingAssetsPath, StreamingRelative);
             if (!File.Exists(path))
             {
-                Debug.LogWarning("[ArkavrikTrex] Missing " + path + " - procedural rig stays.");
+                // Also try Art path next to project (Editor / unusual layouts).
+                string art = Path.Combine(Application.dataPath, "Arcadium", "Art", "Quaternius", "Trex.glb");
+                if (File.Exists(art)) path = art;
+            }
+
+            if (!File.Exists(path))
+            {
+                Debug.LogWarning("[ArkavrikTrex] Missing Trex.glb at StreamingAssets/" + StreamingRelative);
                 Failed = true;
                 yield break;
             }
 
+            Debug.Log("[ArkavrikTrex] Loading " + path + " (" + new FileInfo(path).Length + " bytes)");
             yield return LoadViaGltFast(path);
         }
 
         IEnumerator LoadViaGltFast(string path)
         {
-            // Reflection keeps Assembly-CSharp compiling before com.unity.cloud.gltfast resolves.
             Type importType = FindType("GLTFast.GltfImport");
             if (importType == null)
             {
-                Debug.LogWarning("[ArkavrikTrex] glTFast package not loaded yet. Open Unity / wait for Packages resolve.");
+                Debug.LogWarning("[ArkavrikTrex] glTFast (GLTFast.GltfImport) not in AppDomain yet.");
                 Failed = true;
                 yield break;
             }
 
             object import = Activator.CreateInstance(importType);
-            string url = new Uri(path).AbsoluteUri;
-            MethodInfo load = importType.GetMethod("Load", new[] { typeof(string) })
-                              ?? importType.GetMethod("Load", new[] { typeof(Uri) });
-            if (load == null)
+
+            // Prefer Load(byte[]) - avoids file:// URI issues with Cyrillic paths on Windows.
+            byte[] data = null;
+            try { data = File.ReadAllBytes(path); }
+            catch (Exception e)
             {
+                Debug.LogWarning("[ArkavrikTrex] ReadAllBytes failed: " + e.Message);
                 Failed = true;
                 yield break;
             }
 
-            object loadRet = load.GetParameters()[0].ParameterType == typeof(Uri)
-                ? load.Invoke(import, new object[] { new Uri(path) })
-                : load.Invoke(import, new object[] { url });
+            object loadRet = InvokeLoadBytes(import, importType, data, path);
+            if (loadRet == null)
+            {
+                // Fallback: LoadFile(localPath) then Load(string url).
+                loadRet = InvokeNamed(import, importType, "LoadFile", path);
+                if (loadRet == null)
+                {
+                    string url = "file:///" + path.Replace("\\", "/");
+                    loadRet = InvokeNamed(import, importType, "Load", url);
+                }
+            }
+
+            if (loadRet == null)
+            {
+                Debug.LogWarning("[ArkavrikTrex] No usable GltfImport.Load* method.");
+                Failed = true;
+                yield break;
+            }
 
             yield return WaitTask(loadRet);
             if (!TaskSucceeded(loadRet))
             {
-                Debug.LogWarning("[ArkavrikTrex] glTFast Load failed");
+                Debug.LogWarning("[ArkavrikTrex] glTFast Load failed for " + path);
                 Failed = true;
                 yield break;
             }
@@ -113,19 +136,12 @@ namespace Arcadium
             var root = new GameObject("QuaterniusTrex");
             root.transform.SetParent(transform, false);
 
-            MethodInfo inst = importType.GetMethod("InstantiateMainSceneAsync", new[] { typeof(Transform) });
-            if (inst == null)
+            // Main scene can be unset (scene < 0) and still "succeed" with ZERO children - force scene 0.
+            bool instOk = false;
+            yield return InstantiateScenes(import, importType, root.transform, ok => instOk = ok);
+            if (!instOk || CountRenderers(root) == 0)
             {
-                ArcFx.Kill(root);
-                Failed = true;
-                yield break;
-            }
-
-            object instRet = inst.Invoke(import, new object[] { root.transform });
-            yield return WaitTask(instRet);
-            if (!TaskSucceeded(instRet))
-            {
-                Debug.LogWarning("[ArkavrikTrex] glTFast Instantiate failed");
+                Debug.LogWarning("[ArkavrikTrex] Instantiate produced no renderers.");
                 ArcFx.Kill(root);
                 Failed = true;
                 yield break;
@@ -133,6 +149,133 @@ namespace Arcadium
 
             _instance = root;
             FinishSetup(root);
+        }
+
+        IEnumerator InstantiateScenes(object import, Type importType, Transform parent, Action<bool> done)
+        {
+            // Try InstantiateMainSceneAsync first.
+            var main = FindMethod(importType, "InstantiateMainSceneAsync", typeof(Transform));
+            if (main != null)
+            {
+                object ret = main.Invoke(import, new object[] { parent });
+                yield return WaitTask(ret);
+                if (TaskSucceeded(ret) && CountRenderers(parent.gameObject) > 0)
+                {
+                    done(true);
+                    yield break;
+                }
+            }
+
+            // Force scene index 0 (Quaternius often has no default scene).
+            var byIndex = FindMethod(importType, "InstantiateSceneAsync", typeof(Transform), typeof(int));
+            if (byIndex != null)
+            {
+                object ret = byIndex.Invoke(import, new object[] { parent, 0 });
+                yield return WaitTask(ret);
+                if (TaskSucceeded(ret) && CountRenderers(parent.gameObject) > 0)
+                {
+                    done(true);
+                    yield break;
+                }
+            }
+
+            // SceneCount loop if available.
+            var countProp = importType.GetProperty("SceneCount");
+            int scenes = countProp != null ? Convert.ToInt32(countProp.GetValue(import)) : 0;
+            if (byIndex != null)
+            {
+                for (int i = 0; i < Mathf.Max(scenes, 1); i++)
+                {
+                    object ret = byIndex.Invoke(import, new object[] { parent, i });
+                    yield return WaitTask(ret);
+                    if (TaskSucceeded(ret) && CountRenderers(parent.gameObject) > 0)
+                    {
+                        done(true);
+                        yield break;
+                    }
+                }
+            }
+
+            done(false);
+        }
+
+        static object InvokeLoadBytes(object import, Type importType, byte[] data, string path)
+        {
+            foreach (var m in importType.GetMethods(BindingFlags.Instance | BindingFlags.Public))
+            {
+                if (m.Name != "Load") continue;
+                var ps = m.GetParameters();
+                if (ps.Length < 1 || ps[0].ParameterType != typeof(byte[])) continue;
+                try
+                {
+                    var args = new object[ps.Length];
+                    args[0] = data;
+                    for (int i = 1; i < ps.Length; i++)
+                    {
+                        if (ps[i].ParameterType == typeof(Uri))
+                            args[i] = new Uri(path);
+                        else if (ps[i].HasDefaultValue)
+                            args[i] = ps[i].DefaultValue;
+                        else
+                            args[i] = ps[i].ParameterType.IsValueType
+                                ? Activator.CreateInstance(ps[i].ParameterType)
+                                : null;
+                    }
+                    return m.Invoke(import, args);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[ArkavrikTrex] Load(byte[]) invoke: " + e.Message);
+                }
+            }
+            return null;
+        }
+
+        static object InvokeNamed(object import, Type importType, string name, string pathOrUrl)
+        {
+            foreach (var m in importType.GetMethods(BindingFlags.Instance | BindingFlags.Public))
+            {
+                if (m.Name != name) continue;
+                var ps = m.GetParameters();
+                if (ps.Length < 1) continue;
+                try
+                {
+                    var args = new object[ps.Length];
+                    if (ps[0].ParameterType == typeof(string))
+                        args[0] = pathOrUrl;
+                    else if (ps[0].ParameterType == typeof(Uri))
+                        args[0] = new Uri(pathOrUrl, UriKind.RelativeOrAbsolute);
+                    else
+                        continue;
+                    for (int i = 1; i < ps.Length; i++)
+                    {
+                        if (ps[i].HasDefaultValue) args[i] = ps[i].DefaultValue;
+                        else if (ps[i].ParameterType == typeof(Uri)) args[i] = new Uri(pathOrUrl);
+                        else
+                            args[i] = ps[i].ParameterType.IsValueType
+                                ? Activator.CreateInstance(ps[i].ParameterType)
+                                : null;
+                    }
+                    return m.Invoke(import, args);
+                }
+                catch { /* try next overload */ }
+            }
+            return null;
+        }
+
+        static MethodInfo FindMethod(Type t, string name, params Type[] firstParams)
+        {
+            foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public))
+            {
+                if (m.Name != name) continue;
+                var ps = m.GetParameters();
+                if (ps.Length < firstParams.Length) continue;
+                bool ok = true;
+                for (int i = 0; i < firstParams.Length; i++)
+                    if (ps[i].ParameterType != firstParams[i]) { ok = false; break; }
+                if (ok) return m;
+            }
+            return null;
         }
 
         static Type FindType(string fullName)
@@ -144,7 +287,7 @@ namespace Arcadium
                     var t = asm.GetType(fullName, false);
                     if (t != null) return t;
                 }
-                catch { /* skip dynamic */ }
+                catch { /* skip */ }
             }
             return null;
         }
@@ -172,8 +315,15 @@ namespace Arcadium
             return task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion;
         }
 
+        static int CountRenderers(GameObject go)
+        {
+            if (go == null) return 0;
+            return go.GetComponentsInChildren<Renderer>(true).Length;
+        }
+
         void Spawn(GameObject prefab)
         {
+            if (_instance != null) ArcFx.Kill(_instance);
             _instance = Instantiate(prefab, transform);
             _instance.name = "QuaterniusTrex";
             FinishSetup(_instance);
@@ -185,14 +335,47 @@ namespace Arcadium
             root.transform.localRotation = Quaternion.Euler(modelLocalEuler);
             root.transform.localScale = Vector3.one * modelScale;
 
+            HasVisibleMesh = CountRenderers(root) > 0;
+            if (!HasVisibleMesh)
+            {
+                Debug.LogWarning("[ArkavrikTrex] FinishSetup: no Renderer under " + root.name);
+                Failed = true;
+                Ready = false;
+                return;
+            }
+
             CacheBones(root.transform);
             ApplyArkavrikMaterials(root);
+            AttachFangs(root.transform);
             CacheClips(root);
             EnsureMouthGlow();
             AddBiteVolumes();
             Ready = true;
             Failed = false;
             PlayIdle();
+            Debug.Log("[ArkavrikTrex] Ready with " + CountRenderers(root) + " renderers.");
+        }
+
+        void AttachFangs(Transform root)
+        {
+            // Sharper bone fangs on the jaw/head so GLB teeth are not grey cubes.
+            var fangMat = ArcFx.Lit(new Color(0.98f, 0.93f, 0.78f), 0.12f, 0.55f);
+            Transform head = HeadBone ?? FindBone(root, "Head");
+            Transform jaw = FindBone(root, "Jaw") ?? FindBone(root, "LowerJaw") ?? head;
+            if (head == null) return;
+            for (int k = -1; k <= 1; k += 2)
+            {
+                for (int z = 0; z < 4; z++)
+                {
+                    float len = z == 0 ? 0.14f : 0.1f - z * 0.012f;
+                    // Upper palate fangs - short, tucked in so they do not pierce a closed chin.
+                    ArkavrikRig.Fang(head, "FangU", new Vector3(k * (0.1f + z * 0.01f), -0.02f, 0.16f + z * 0.08f),
+                        new Vector3(12f + z * 2f, k * 6f, 0f), len, 0.032f, fangMat);
+                    if (jaw != null && jaw != head)
+                        ArkavrikRig.Fang(jaw, "FangL", new Vector3(k * (0.09f + z * 0.01f), 0.015f, 0.12f + z * 0.07f),
+                            new Vector3(-100f - z * 2f, k * -5f, 0f), len * 0.75f, 0.03f, fangMat);
+                }
+            }
         }
 
         void CacheBones(Transform root)
@@ -236,12 +419,16 @@ namespace Arcadium
             {
                 string n = r.name.ToLowerInvariant();
                 Material m = _skinMat;
-                if (n.Contains("black") || n.Contains("red")) m = mag;
+                if (n.Contains("tooth") || n.Contains("teeth") || n.Contains("fang") || n.Contains("ivory"))
+                    m = ArcFx.Lit(new Color(0.98f, 0.93f, 0.78f), 0.12f, 0.55f);
+                else if (n.Contains("black") || n.Contains("red")) m = mag;
                 else if (n.Contains("green") || n.Contains("yellow")) m = cyan;
-                else if (n.Contains("light")) m = belly;
+                else if (n.Contains("light") || n.Contains("belly") || n.Contains("under")) m = belly;
                 var mats = r.sharedMaterials;
                 for (int i = 0; i < mats.Length; i++) mats[i] = m;
                 r.sharedMaterials = mats;
+                r.enabled = true;
+                r.gameObject.SetActive(true);
             }
 
             if (NeckBone != null)

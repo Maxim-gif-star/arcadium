@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace Arcadium
@@ -20,6 +20,7 @@ namespace Arcadium
             public RectTransform fill;
             public RectTransform chip;
             public Text value;
+            public Text phaseLabel;
         }
 
         BarUi _world;
@@ -139,13 +140,41 @@ namespace Arcadium
             ui.chip = chip.rectTransform;
             ui.fill = fill.rectTransform;
 
+            // Clear 3 phase segments (20 HP each on a 60 HP boss).
+            MakePhaseTick(back.transform, 1f / 3f);
+            MakePhaseTick(back.transform, 2f / 3f);
+
             ui.value = MakeText(parent, "Value", "", valueFontSize, TextAnchor.MiddleCenter);
             var vrt = ui.value.rectTransform;
             vrt.anchorMin = Vector2.zero;
             vrt.anchorMax = Vector2.one;
             vrt.offsetMin = Vector2.zero;
             vrt.offsetMax = Vector2.zero;
+
+            ui.phaseLabel = MakeText(parent, "Phase", "PHASE 1", Mathf.Max(14, valueFontSize - 18), TextAnchor.UpperRight);
+            var prt = ui.phaseLabel.rectTransform;
+            prt.anchorMin = new Vector2(0.55f, 0.55f);
+            prt.anchorMax = new Vector2(1f, 1.35f);
+            prt.offsetMin = Vector2.zero;
+            prt.offsetMax = Vector2.zero;
+            ui.phaseLabel.fontSize = Mathf.Max(12, valueFontSize / 2);
+            ui.phaseLabel.color = new Color(1f, 0.85f, 0.55f);
             return ui;
+        }
+
+        static void MakePhaseTick(Transform parent, float x)
+        {
+            var go = new GameObject("PhaseTick", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            img.color = new Color(1f, 1f, 1f, 0.85f);
+            img.raycastTarget = false;
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(x, 0f);
+            rt.anchorMax = new Vector2(x, 1f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(3f, 0f);
+            rt.anchoredPosition = Vector2.zero;
         }
 
         void Update()
@@ -157,7 +186,8 @@ namespace Arcadium
         {
             if (_worldRoot == null || boss == null) return;
             Transform follow = boss.platform != null ? boss.platform : boss.transform;
-            float top = boss.platform != null ? ArkavrikRig.CubeCenterY + ArkavrikRig.CubeSize * 0.55f : heightAboveFloor;
+            // Above the sticking-out torso (pedestal top + dino height).
+            float top = boss.platform != null ? ArkavrikRig.CubeTopY + 5.5f : heightAboveFloor;
             _worldRoot.position = follow.position + Vector3.up * top;
             var cam = Camera.main;
             if (cam != null) _worldRoot.rotation = cam.transform.rotation;
@@ -181,16 +211,18 @@ namespace Arcadium
             }
 
             string label = Mathf.CeilToInt(Mathf.Max(0f, boss.hp)) + " / " + Mathf.RoundToInt(max);
-            Apply(_world, _shownRatio, label);
-            Apply(_screen, _shownRatio, label);
+            string phase = "PHASE " + Mathf.Clamp(boss.wave, 1, 3);
+            Apply(_world, _shownRatio, label, phase);
+            Apply(_screen, _shownRatio, label, phase);
         }
 
-        void Apply(BarUi ui, float ratio, string label)
+        void Apply(BarUi ui, float ratio, string label, string phase)
         {
             if (ui == null) return;
             SetWidth(ui.fill, ratio);
             SetWidth(ui.chip, Mathf.Max(_chip, ratio));
             if (ui.value != null) ui.value.text = label;
+            if (ui.phaseLabel != null) ui.phaseLabel.text = phase;
         }
 
         static void SetWidth(RectTransform rt, float ratio)

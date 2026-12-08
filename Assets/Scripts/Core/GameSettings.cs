@@ -46,7 +46,8 @@ namespace Arcadium
                 case GameAction.Jump: return KeyCode.Space;
                 case GameAction.Bite: return KeyCode.Mouse0;
                 case GameAction.Curl: return KeyCode.Mouse1;
-                default: return KeyCode.Q;
+                case GameAction.Super: return KeyCode.R;
+                default: return KeyCode.R;
             }
         }
 
@@ -58,10 +59,11 @@ namespace Arcadium
                 case GameAction.Back: return "Back";
                 case GameAction.Left: return "Left";
                 case GameAction.Right: return "Right";
-                case GameAction.Jump: return "Jump (double)";
+                case GameAction.Jump: return "Jump";
                 case GameAction.Bite: return "LMB Attack";
-                case GameAction.Curl: return "RMB Reflect";
-                default: return "Q Super (bracelet)";
+                case GameAction.Curl: return "RMB Curl Toggle";
+                case GameAction.Super: return "R reset fight (optional)";
+                default: return "R reset fight (optional)";
             }
         }
 
@@ -75,6 +77,18 @@ namespace Arcadium
             {
                 int stored = PlayerPrefs.GetInt(KeyPrefix + a, (int)DefaultKey(a));
                 Keys[(int)a] = Enum.IsDefined(typeof(KeyCode), stored) ? (KeyCode)stored : DefaultKey(a);
+            }
+            // One-time migrate old default Super Q -> R (fight-reset key).
+            const string migrate = "arc_super_default_r_v1";
+            if (PlayerPrefs.GetInt(migrate, 0) == 0)
+            {
+                if (Keys[(int)GameAction.Super] == KeyCode.Q)
+                {
+                    Keys[(int)GameAction.Super] = KeyCode.R;
+                    PlayerPrefs.SetInt(KeyPrefix + GameAction.Super, (int)KeyCode.R);
+                }
+                PlayerPrefs.SetInt(migrate, 1);
+                PlayerPrefs.Save();
             }
         }
 

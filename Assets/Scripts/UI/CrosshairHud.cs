@@ -72,6 +72,15 @@ namespace Arcadium
         void Update()
         {
             if (_root == null) return;
+            // Curl / 3rd-person ball: no FPS crosshair (move-only, no attack).
+            bool curled = combat != null && combat.IsReflecting;
+            if (curled)
+            {
+                _root.gameObject.SetActive(false);
+                return;
+            }
+            if (!_root.gameObject.activeSelf) _root.gameObject.SetActive(true);
+
             bool inRange = combat != null && combat.TargetInRange;
             Color c = inRange ? new Color(1f, 0.35f, 0.25f, 1f) : new Color(1f, 1f, 1f, 0.5f);
             _dot.color = c;

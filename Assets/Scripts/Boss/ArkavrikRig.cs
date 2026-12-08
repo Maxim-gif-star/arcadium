@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -9,7 +9,10 @@ namespace Arcadium
         Slam,
         Tail,
         Laser,
-        Claw
+        Claw,
+        BiteLunge,
+        ChargeStomp,
+        RoarSwing
     }
 
     /// <summary>
@@ -87,6 +90,8 @@ namespace Arcadium
         bool _lockFacing;
         float _idleW = 1f;
         bool _dead;
+        float _biteChomp;
+        Renderer[] _lowerFangRenderers;
         bool _built;
 
         Material _skin;
@@ -100,15 +105,26 @@ namespace Arcadium
         void Awake()
         {
             Build();
-            if (_useQuaternius) StartCoroutine(FinishQuaterniusLoad());
+            StartCoroutine(FinishQuaterniusLoad());
         }
 
         IEnumerator FinishQuaterniusLoad()
         {
+            // Instant silhouette so the open shell is NEVER empty while GLB loads.
+            if (!HasVisibleBody())
+            {
+                bool wantQ = true;
+                _built = false;
+                BuildProcedural();
+                _useQuaternius = wantQ;
+            }
+
             if (_trex == null) yield break;
             yield return _trex.EnsureLoaded();
-            if (_trex.Ready)
+            if (_trex.Ready && _trex.HasVisibleMesh)
             {
+                HideProceduralModel();
+                _useQuaternius = true;
                 MouthPoint = _trex.MouthPoint;
                 HeadJoint = _trex.HeadBone;
                 ClawTipL = _trex.ClawTipL;
@@ -117,14 +133,56 @@ namespace Arcadium
                 if (ClawTipL != null) _trailL = MakeTrail(ClawTipL, new Color(1f, 0.55f, 0.2f, 0.85f), 0.45f, 0.28f);
                 if (ClawTipR != null) _trailR = MakeTrail(ClawTipR, new Color(1f, 0.55f, 0.2f, 0.85f), 0.45f, 0.28f);
                 if (TailTip != null) _trailTail = MakeTrail(TailTip, new Color(0.85f, 0.3f, 1f, 0.8f), 0.9f, 0.45f);
+                SeatInShell();
+                EnsureContactHurt();
             }
             else
             {
-                // Quaternius missing — fall back to procedural primitives.
+                // Quaternius missing / empty instantiate - keep or rebuild procedural.
+                _useQuaternius = false;
+                if (!HasVisibleBody())
+                {
+                    _built = false;
+                    BuildProcedural();
+                }
+                SeatInShell();
+                EnsureContactHurt();
+            }
+        }
+
+        bool HasVisibleBody()
+        {
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || !r.enabled) continue;
+                string n = r.gameObject.name;
+                if (n.StartsWith("Shell") || n.StartsWith("BodyBlocker")) continue;
+                if (n == "MouthGlow" || n.StartsWith("Neon")) continue;
+                // Procedural Model / QuaterniusTrex meshes count.
+                return true;
+            }
+            return transform.Find("Model") != null || transform.Find("QuaterniusTrex") != null;
+        }
+
+        void HideProceduralModel()
+        {
+            var model = transform.Find("Model");
+            if (model != null) ArcFx.Kill(model.gameObject);
+            _hips = _neck = _head = _jaw = null;
+            _armL = _armR = _foreL = _foreR = null;
+            _tail0 = _tail1 = _tail2 = _legL = _legR = null;
+        }
+
+        public void EnsureVisibleBoss()
+        {
+            if (!HasVisibleBody())
+            {
                 _useQuaternius = false;
                 _built = false;
                 BuildProcedural();
             }
+            SeatInShell();
+            EnsureContactHurt();
         }
 
         public void Build()
@@ -141,26 +199,81 @@ namespace Arcadium
             ArcFx.SafeLayer(gameObject, "Boss");
 
             // Body blocker so the player cannot walk through the boss.
-            var blocker = new GameObject("BodyBlocker");
-            blocker.transform.SetParent(transform, false);
-            blocker.transform.localPosition = new Vector3(0f, 1.6f, 0.2f);
-            var cap = blocker.AddComponent<CapsuleCollider>();
-            cap.direction = 1;
-            cap.radius = 1.1f;
-            cap.height = 3.6f;
-            ArcFx.SafeLayer(blocker, "Boss");
-            var part = blocker.AddComponent<BiteablePart>();
-            part.partId = "torso";
-            part.damageMultiplier = 1.2f;
+            var blocker = transform.Find("BodyBlocker");
+            if (blocker == null)
+            {
+                var go = new GameObject("BodyBlocker");
+                go.transform.SetParent(transform, false);
+                go.transform.localPosition = new Vector3(0f, 1.6f, 0.2f);
+                var cap = go.AddComponent<CapsuleCollider>();
+                cap.direction = 1;
+                cap.radius = 1.1f;
+                cap.height = 3.6f;
+                ArcFx.SafeLayer(go, "Boss");
+                var part = go.AddComponent<BiteablePart>();
+                part.partId = "torso";
+                part.damageMultiplier = 1.2f;
+                blocker = go.transform;
+            }
+
+            EnsureContactHurt();
 
             // Mouth/claw/tail placeholders until Quaternius finishes loading.
             MouthPoint = transform;
             return;
         }
 
+        void EnsureContactHurt()
+        {
+            // Trigger volume: body / shell touch deals 1.5 hearts (player i-frames gate spam).
+            Transform hurt = transform.Find("ContactHurt");
+            if (hurt == null)
+            {
+                var go = new GameObject("ContactHurt");
+                go.transform.SetParent(transform, false);
+                go.transform.localPosition = new Vector3(0f, 1.4f, 0.15f);
+                var box = go.AddComponent<BoxCollider>();
+                box.isTrigger = true;
+                box.size = new Vector3(3.2f, 3.8f, 3.6f);
+                ArcFx.SafeLayer(go, "Boss");
+                var c = go.AddComponent<ArkavrikContactHurt>();
+                c.damage = 1.5f;
+                hurt = go.transform;
+            }
+            else
+            {
+                var c = hurt.GetComponent<ArkavrikContactHurt>();
+                if (c == null) c = hurt.gameObject.AddComponent<ArkavrikContactHurt>();
+                c.damage = 1.5f;
+            }
+
+            // Also on platform shell if parented under flying cube.
+            var plat = transform.parent;
+            if (plat != null)
+            {
+                Transform shellHurt = plat.Find("ShellContactHurt");
+                if (shellHurt == null)
+                {
+                    var go = new GameObject("ShellContactHurt");
+                    go.transform.SetParent(plat, false);
+                    go.transform.localPosition = new Vector3(0f, CubeHeight * 0.5f, 0f);
+                    var box = go.AddComponent<BoxCollider>();
+                    box.isTrigger = true;
+                    box.size = new Vector3(CubeSize * 0.92f, CubeHeight * 0.95f, CubeSize * 0.92f);
+                    ArcFx.SafeLayer(go, "Boss");
+                    var c = go.AddComponent<ArkavrikContactHurt>();
+                    c.damage = 1.5f;
+                }
+            }
+        }
+
         void BuildProcedural()
         {
-            if (_built && !_useQuaternius && _hips != null) return;
+            if (transform.Find("Model") != null && _hips != null)
+            {
+                _built = true;
+                return;
+            }
             _built = true;
             _useQuaternius = false;
             _faceYaw = transform.eulerAngles.y;
@@ -170,7 +283,7 @@ namespace Arcadium
 
             _skin = ArcFx.Lit(_skinColor, 0.4f, 0.05f);
             var belly = ArcFx.Lit(new Color(0.66f, 0.5f, 0.74f), 0.3f, 0f);
-            var ivory = ArcFx.Lit(new Color(0.95f, 0.92f, 0.82f), 0.5f, 0f);
+            var ivory = FangMaterial();
             var tongue = ArcFx.Lit(new Color(0.85f, 0.25f, 0.4f), 0.2f, 0f);
             var eye = ArcFx.Glow(new Color(1f, 0.85f, 0.1f));
             var neon = ArcFx.Glow(new Color(0.2f, 0.95f, 1f));
@@ -203,16 +316,28 @@ namespace Arcadium
             {
                 ArcFx.Prim(PrimitiveType.Sphere, "Eye", head, new Vector3(k * 0.62f, 0.38f, 0.8f), Vector3.zero, new Vector3(0.3f, 0.3f, 0.3f), eye);
                 ArcFx.Prim(PrimitiveType.Cube, "Brow", head, new Vector3(k * 0.58f, 0.62f, 0.75f), new Vector3(0f, k * 12f, k * -14f), new Vector3(0.55f, 0.14f, 0.55f), _skin);
+                // Upper fangs tucked into palate - tip stays inside the closed snout.
                 for (int z = 0; z < 5; z++)
-                    ArcFx.Prim(PrimitiveType.Cube, "ToothU", head, new Vector3(k * 0.4f, -0.55f, 0.75f + z * 0.34f), Vector3.zero, new Vector3(0.1f, 0.3f, 0.12f), ivory);
+                {
+                    float len = z == 0 ? 0.28f : 0.2f - z * 0.015f;
+                    float thick = z == 0 ? 0.07f : 0.05f;
+                    Fang(head, "ToothU", new Vector3(k * (0.28f + z * 0.02f), -0.18f, 0.7f + z * 0.26f),
+                        new Vector3(8f + z * 3f, k * 4f, 0f), len, thick, ivory);
+                }
             }
 
             var jaw = Reg(MakeJoint("Jaw", head, new Vector3(0f, -0.42f, 0.35f), Vector3.zero), out _jaw);
             ArcFx.Prim(PrimitiveType.Cube, "LowerJaw", jaw, new Vector3(0f, -0.12f, 0.95f), Vector3.zero, new Vector3(0.95f, 0.28f, 1.9f), _skin);
             ArcFx.Prim(PrimitiveType.Cube, "Tongue", jaw, new Vector3(0f, 0.04f, 0.9f), Vector3.zero, new Vector3(0.6f, 0.1f, 1.4f), tongue);
+            // Lower fangs sit in the jaw trough; they only clear the chin when the jaw opens.
             for (int k = -1; k <= 1; k += 2)
                 for (int z = 0; z < 4; z++)
-                    ArcFx.Prim(PrimitiveType.Cube, "ToothL", jaw, new Vector3(k * 0.38f, 0.1f, 0.65f + z * 0.38f), Vector3.zero, new Vector3(0.09f, 0.26f, 0.11f), ivory);
+                {
+                    float len = z == 0 ? 0.22f : 0.16f - z * 0.015f;
+                    Fang(jaw, "ToothL", new Vector3(k * (0.26f + z * 0.02f), 0.02f, 0.55f + z * 0.3f),
+                        new Vector3(-95f - z * 2f, k * -6f, 0f), len, 0.045f, ivory);
+                }
+            CacheFangRenderers();
 
             _mouthGlow = ArcFx.Prim(PrimitiveType.Sphere, "MouthGlow", head, new Vector3(0f, -0.3f, 1.55f), Vector3.zero, new Vector3(0.7f, 0.5f, 0.7f), mouthGlow);
             _mouthGlow.SetActive(false);
@@ -266,6 +391,68 @@ namespace Arcadium
             ArcFx.SafeTag(gameObject, "Boss");
             ArcFx.SafeLayer(gameObject, "Boss");
             ApplyPose(_cur, 1f);
+            SeatInShell();
+        }
+
+        static Material FangMaterial()
+        {
+            // Bone ivory with a slight warm highlight - not grey cubes.
+            return ArcFx.Lit(new Color(0.98f, 0.93f, 0.78f), 0.12f, 0.55f);
+        }
+
+        /// <summary>Pointed T-rex fang (capsule tapered by scale), tip toward bite.</summary>
+        public static void Fang(Transform parent, string name, Vector3 localPos, Vector3 localEuler, float length, float thick, Material mat)
+        {
+            ArcFx.Prim(PrimitiveType.Capsule, name, parent, localPos, localEuler,
+                new Vector3(thick, Mathf.Max(0.08f, length * 0.5f), thick * 0.65f), mat);
+        }
+
+        /// <summary>
+        /// Place feet on shell floor; scale so only legs sit in the open box and torso clears the rim.
+        /// </summary>
+        public void SeatInShell()
+        {
+            Transform visual = transform.Find("QuaterniusTrex");
+            if (visual == null) visual = transform.Find("Model");
+            if (visual == null) return;
+
+            // Reset to a known base so repeated calls stay idempotent.
+            var host = GetComponent<ArkavrikTrexHost>();
+            if (visual.name == "QuaterniusTrex" && host != null)
+                visual.localScale = Vector3.one * host.modelScale;
+            else
+                visual.localScale = Vector3.one;
+            visual.localPosition = Vector3.zero;
+
+            if (!TryVisualBounds(visual, out Bounds b)) return;
+
+            float feetLocal = transform.InverseTransformPoint(new Vector3(b.center.x, b.min.y, b.center.z)).y;
+            float topLocal = transform.InverseTransformPoint(new Vector3(b.center.x, b.max.y, b.center.z)).y;
+            float height = Mathf.Max(0.05f, topLocal - feetLocal);
+            float scaleMul = Mathf.Clamp(SeatTargetHeight / height, 0.55f, 1.85f);
+            visual.localScale *= scaleMul;
+
+            if (!TryVisualBounds(visual, out b)) return;
+            feetLocal = transform.InverseTransformPoint(new Vector3(b.center.x, b.min.y, b.center.z)).y;
+            // Feet on floor (local Y ~ 0; rig itself sits on CubeFloor of the shell).
+            visual.localPosition = new Vector3(0f, -feetLocal + 0.02f, 0f);
+        }
+
+        static bool TryVisualBounds(Transform visual, out Bounds b)
+        {
+            b = new Bounds();
+            var rends = visual.GetComponentsInChildren<Renderer>(true);
+            bool any = false;
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                string n = rends[i].name;
+                if (n.StartsWith("Bite_") || n.StartsWith("Contact") || n == "MouthGlow") continue;
+                if (n.StartsWith("Fang") || n.StartsWith("Neon") || n.StartsWith("Tooth")) continue;
+                if (!any) { b = rends[i].bounds; any = true; }
+                else b.Encapsulate(rends[i].bounds);
+            }
+            return any;
         }
 
         Transform Reg(Transform t, out Joint j)
@@ -359,15 +546,22 @@ namespace Arcadium
         // ----------------------------------------------------------------- platform (editor/scene build)
 
         /// <summary>
-        /// Glowing hollow cube aura the dinosaur floats inside (not a solid box to stand on).
-        /// Cube is centred at local y = CubeCenterY; outer size ≈ CubeSize.
+        /// Hollow open-top purple tech shell (floor + 4 walls, NO roof).
+        /// Quaternius T-Rex stands inside: legs in the box, torso sticks out the open top.
         /// </summary>
-        public const float CubeCenterY = 4.2f;
-        public const float CubeSize = 7.2f;
+        public const float CubeSize = 4.4f;       // outer XZ
+        public const float CubeHeight = 2.05f;    // wall height covers ankles~knees
+        public const float CubeWall = 0.22f;      // wall thickness
+        public const float CubeFloor = 0.18f;     // floor thickness
+        public const float CubeCenterY = CubeHeight * 0.5f;
+        /// <summary>Open rim height (local Y). Torso clears this.</summary>
+        public const float CubeTopY = CubeHeight;
+        /// <summary>Target full dino height so legs sit in the shell and torso clears the rim.</summary>
+        public const float SeatTargetHeight = 4.15f;
 
         public static void BuildPlatform(Transform parent)
         {
-            // Clear any previous solid-box placeholder children (scene rebuild / runtime upgrade).
+            // Clear previous solid pedestal / glass cage (keep the rig child).
             for (int i = parent.childCount - 1; i >= 0; i--)
             {
                 var ch = parent.GetChild(i);
@@ -375,69 +569,75 @@ namespace Arcadium
                 ArcFx.Kill(ch.gameObject);
             }
 
-            var shell = ArcFx.Translucent(new Color(0.55f, 0.25f, 0.95f, 0.18f));
-            var neon = ArcFx.Glow(new Color(0.25f, 0.95f, 1f));
-            var neon2 = ArcFx.Glow(new Color(0.85f, 0.3f, 1f));
-            var core = ArcFx.Glow(new Color(0.7f, 0.35f, 1f));
+            // Opaque purple / tech neon (no glass, no roof).
+            var bodyMat = ArcFx.Lit(new Color(0.38f, 0.16f, 0.58f), 0.45f, 0.35f);
+            var panelMat = ArcFx.Lit(new Color(0.28f, 0.1f, 0.45f), 0.4f, 0.45f);
+            var cyan = ArcFx.Glow(new Color(0.25f, 0.95f, 1f));
+            var magenta = ArcFx.Glow(new Color(0.85f, 0.3f, 1f));
 
             float half = CubeSize * 0.5f;
-            float cy = CubeCenterY;
+            float inner = CubeSize - CubeWall * 2f;
+            float wallCy = CubeFloor + (CubeHeight - CubeFloor) * 0.5f;
+            float wallH = CubeHeight - CubeFloor;
 
-            // Thin translucent shell — reads as vehicle/aura, not a podium.
-            var body = ArcFx.Prim(PrimitiveType.Cube, "AuraCube", parent,
-                new Vector3(0f, cy, 0f), Vector3.zero, Vector3.one * CubeSize, shell);
-            var col = body.GetComponent<Collider>();
-            if (col != null) ArcFx.Kill(col);
+            // Floor (collider) - dino stands on this.
+            ArcFx.Prim(PrimitiveType.Cube, "ShellFloor", parent,
+                new Vector3(0f, CubeFloor * 0.5f, 0f), Vector3.zero,
+                new Vector3(CubeSize, CubeFloor, CubeSize), bodyMat, true, "Arena");
 
-            // Soft inner glow orb (silhouette behind the dino).
-            ArcFx.Prim(PrimitiveType.Sphere, "AuraCore", parent,
-                new Vector3(0f, cy, 0f), Vector3.zero, Vector3.one * 2.4f, core);
-
-            // Neon edge frame (12 edges of a cube).
-            float e = CubeSize;
-            float t = 0.09f;
-            void Edge(string n, Vector3 pos, Vector3 scale)
+            // Four walls (colliders), open top - no roof plate.
+            for (int i = 0; i < 4; i++)
             {
-                ArcFx.Prim(PrimitiveType.Cube, n, parent, pos, Vector3.zero, scale, neon);
+                float yaw = i * 90f;
+                var wall = ArcFx.Prim(PrimitiveType.Cube, "ShellWall" + i, parent,
+                    Vector3.zero, new Vector3(0f, yaw, 0f),
+                    new Vector3(CubeSize, wallH, CubeWall), panelMat, true, "Arena");
+                wall.transform.localPosition = Quaternion.Euler(0f, yaw, 0f) *
+                    new Vector3(0f, wallCy, half - CubeWall * 0.5f);
+
+                // Outer neon kick + top rim (visual).
+                var kick = ArcFx.Prim(PrimitiveType.Cube, "ShellKick" + i, parent,
+                    Vector3.zero, new Vector3(0f, yaw, 0f),
+                    new Vector3(CubeSize * 0.98f, 0.1f, 0.07f), (i % 2 == 0) ? cyan : magenta);
+                kick.transform.localPosition = Quaternion.Euler(0f, yaw, 0f) *
+                    new Vector3(0f, 0.2f, half + 0.02f);
+
+                var rim = ArcFx.Prim(PrimitiveType.Cube, "ShellRim" + i, parent,
+                    Vector3.zero, new Vector3(0f, yaw, 0f),
+                    new Vector3(CubeSize + 0.04f, 0.08f, 0.08f), (i % 2 == 0) ? cyan : magenta);
+                rim.transform.localPosition = Quaternion.Euler(0f, yaw, 0f) *
+                    new Vector3(0f, CubeTopY + 0.02f, half);
             }
-            // Bottom square
-            Edge("Edge_B_Z+", new Vector3(0f, cy - half, half), new Vector3(e, t, t));
-            Edge("Edge_B_Z-", new Vector3(0f, cy - half, -half), new Vector3(e, t, t));
-            Edge("Edge_B_X+", new Vector3(half, cy - half, 0f), new Vector3(t, t, e));
-            Edge("Edge_B_X-", new Vector3(-half, cy - half, 0f), new Vector3(t, t, e));
-            // Top square
-            Edge("Edge_T_Z+", new Vector3(0f, cy + half, half), new Vector3(e, t, t));
-            Edge("Edge_T_Z-", new Vector3(0f, cy + half, -half), new Vector3(e, t, t));
-            Edge("Edge_T_X+", new Vector3(half, cy + half, 0f), new Vector3(t, t, e));
-            Edge("Edge_T_X-", new Vector3(-half, cy + half, 0f), new Vector3(t, t, e));
-            // Verticals
+
+            // Corner posts (opaque).
             for (int i = 0; i < 4; i++)
             {
                 float sx = (i == 0 || i == 3) ? -half : half;
                 float sz = (i < 2) ? -half : half;
-                ArcFx.Prim(PrimitiveType.Cube, "Edge_V" + i, parent,
-                    new Vector3(sx, cy, sz), Vector3.zero, new Vector3(t, e, t), (i % 2 == 0) ? neon : neon2);
+                ArcFx.Prim(PrimitiveType.Cube, "ShellCorner" + i, parent,
+                    new Vector3(sx, wallCy, sz), Vector3.zero,
+                    new Vector3(0.3f, wallH + 0.06f, 0.3f), bodyMat, true, "Arena");
+                ArcFx.Prim(PrimitiveType.Cube, "ShellCornerCap" + i, parent,
+                    new Vector3(sx, CubeTopY + 0.05f, sz), Vector3.zero,
+                    new Vector3(0.36f, 0.1f, 0.36f), (i % 2 == 0) ? cyan : magenta);
             }
 
-            // Magenta corner studs
-            for (int i = 0; i < 8; i++)
-            {
-                float y = (i < 4) ? cy - half : cy + half;
-                float sx = ((i % 4) == 0 || (i % 4) == 3) ? -half : half;
-                float sz = ((i % 4) < 2) ? -half : half;
-                ArcFx.Prim(PrimitiveType.Cube, "Corner_" + i, parent,
-                    new Vector3(sx, y, sz), Vector3.zero, Vector3.one * 0.28f, neon2);
-            }
+            // Marker so EnsureFlyingCube knows this is the open shell (not a solid block).
+            var marker = new GameObject("ShellOpenTop");
+            marker.transform.SetParent(parent, false);
 
-            var lightGo = new GameObject("AuraLight");
+            var lightGo = new GameObject("ShellLight");
             lightGo.transform.SetParent(parent, false);
-            lightGo.transform.localPosition = new Vector3(0f, cy, 0f);
+            lightGo.transform.localPosition = new Vector3(0f, CubeTopY + 0.5f, 0f);
             var l = lightGo.AddComponent<Light>();
             l.type = LightType.Point;
-            l.color = new Color(0.75f, 0.4f, 1f);
-            l.intensity = 2.4f;
-            l.range = 14f;
+            l.color = new Color(0.7f, 0.4f, 1f);
+            l.intensity = 1.8f;
+            l.range = 10f;
             l.shadows = LightShadows.None;
+
+            // Silence unused (inner clear space for the dino).
+            _ = inner;
         }
 
         // ----------------------------------------------------------------- public animation API
@@ -498,13 +698,50 @@ namespace Arcadium
             _skin.color = _skinColor;
         }
 
+        void CacheFangRenderers()
+        {
+            var list = new System.Collections.Generic.List<Renderer>();
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string n = r.name;
+                if (n.StartsWith("ToothL") || n.StartsWith("FangL") || n == "ToothL" || n.Contains("ToothL"))
+                    list.Add(r);
+            }
+            _lowerFangRenderers = list.ToArray();
+        }
+
+        /// <summary>Animated jaw open/close for a realistic bite (hides lower fangs when nearly shut).</summary>
+        public IEnumerator BiteChomp(float seconds)
+        {
+            float half = Mathf.Max(0.08f, seconds * 0.45f);
+            float t = 0f;
+            while (t < half)
+            {
+                t += Time.deltaTime;
+                _biteChomp = Mathf.SmoothStep(0f, 1f, t / half);
+                yield return null;
+            }
+            t = 0f;
+            float close = Mathf.Max(0.08f, seconds - half);
+            while (t < close)
+            {
+                t += Time.deltaTime;
+                _biteChomp = Mathf.SmoothStep(1f, 0f, t / close);
+                yield return null;
+            }
+            _biteChomp = 0f;
+        }
+
         public IEnumerator Windup(RigAttack a, float seconds)
         {
             Busy = true;
-            if (a == RigAttack.Laser) SetMouthGlow(true);
+            if (a == RigAttack.Laser || a == RigAttack.BiteLunge) SetMouthGlow(true);
+            if (a == RigAttack.BiteLunge) StartCoroutine(BiteChomp(seconds + 0.2f));
             if (_useQuaternius && _trex != null && _trex.Ready)
             {
-                if (a == RigAttack.Slam || a == RigAttack.Claw || a == RigAttack.Tail || a == RigAttack.Laser)
+                if (a == RigAttack.Slam || a == RigAttack.Claw || a == RigAttack.Tail || a == RigAttack.Laser
+                    || a == RigAttack.BiteLunge || a == RigAttack.ChargeStomp || a == RigAttack.RoarSwing)
                     _trex.PlayAttack();
                 float t = 0f;
                 while (t < seconds) { t += Time.deltaTime; yield return null; }
@@ -674,6 +911,62 @@ namespace Arcadium
                         legL = new Vector3(6f, 0f, 0f), legR = new Vector3(6f, 0f, 0f)
                     };
 
+                case RigAttack.BiteLunge:
+                    if (!strike)
+                        return new Pose
+                        {
+                            hipsPos = new Vector3(0f, 0.35f, -0.55f), hips = new Vector3(-18f, 0f, 0f),
+                            neck = new Vector3(-28f, 0f, 0f), head = new Vector3(-20f, 0f, 0f), jaw = new Vector3(48f, 0f, 0f),
+                            armL = new Vector3(-50f, -20f, 0f), armR = new Vector3(-50f, 20f, 0f),
+                            tail0 = new Vector3(-14f, 0f, 0f), tail1 = new Vector3(-10f, 0f, 0f),
+                            legL = new Vector3(-8f, 0f, 0f), legR = new Vector3(-8f, 0f, 0f)
+                        };
+                    return new Pose
+                    {
+                        hipsPos = new Vector3(0f, -0.15f, 1.15f), hips = new Vector3(22f, 0f, 0f),
+                        neck = new Vector3(26f, 0f, 0f), head = new Vector3(18f, 0f, 0f), jaw = new Vector3(4f, 0f, 0f),
+                        armL = new Vector3(10f, -10f, 0f), armR = new Vector3(10f, 10f, 0f),
+                        tail0 = new Vector3(12f, 0f, 0f),
+                        legL = new Vector3(18f, 0f, 0f), legR = new Vector3(18f, 0f, 0f)
+                    };
+
+                case RigAttack.ChargeStomp:
+                    if (!strike)
+                        return new Pose
+                        {
+                            hipsPos = new Vector3(0f, 0.55f, -0.4f), hips = new Vector3(-20f, 0f, 0f),
+                            neck = new Vector3(-12f, 0f, 0f), head = new Vector3(-10f, 0f, 0f), jaw = new Vector3(18f, 0f, 0f),
+                            armL = new Vector3(-30f, -15f, 0f), armR = new Vector3(-30f, 15f, 0f),
+                            legL = new Vector3(-25f, 0f, 0f), legR = new Vector3(8f, 0f, 0f),
+                            tail0 = new Vector3(-8f, 0f, 0f)
+                        };
+                    return new Pose
+                    {
+                        hipsPos = new Vector3(0f, -0.75f, 0.65f), hips = new Vector3(28f, 0f, 0f),
+                        neck = new Vector3(16f, 0f, 0f), head = new Vector3(10f, 0f, 0f), jaw = new Vector3(10f, 0f, 0f),
+                        armL = new Vector3(25f, 0f, 0f), armR = new Vector3(25f, 0f, 0f),
+                        legL = new Vector3(30f, 0f, 0f), legR = new Vector3(30f, 0f, 0f),
+                        tail0 = new Vector3(10f, 0f, 0f)
+                    };
+
+                case RigAttack.RoarSwing:
+                    if (!strike)
+                        return new Pose
+                        {
+                            hipsPos = new Vector3(0f, 0.4f, -0.2f), hips = new Vector3(-10f, 0f, 0f),
+                            neck = new Vector3(-30f, -25f, 0f), head = new Vector3(-18f, -20f, 0f), jaw = new Vector3(55f, 0f, 0f),
+                            armL = new Vector3(-35f, -20f, 0f), armR = new Vector3(-35f, 20f, 0f),
+                            tail0 = new Vector3(-6f, 15f, 0f)
+                        };
+                    return new Pose
+                    {
+                        hipsPos = new Vector3(0f, 0.1f, 0.3f), hips = new Vector3(8f, 0f, 0f),
+                        neck = new Vector3(10f, 55f, 0f), head = new Vector3(8f, 40f, 0f), jaw = new Vector3(40f, 0f, 0f),
+                        armL = new Vector3(-20f, -30f, 0f), armR = new Vector3(-20f, 30f, 0f),
+                        rootYaw = 35f,
+                        tail0 = new Vector3(6f, -20f, 0f)
+                    };
+
                 default:
                     if (!strike)
                         return new Pose
@@ -736,7 +1029,15 @@ namespace Arcadium
                 p.hips + new Vector3(breath * 1.2f * idle, 0f, 0f));
             Set(_neck, Vector3.zero, p.neck + new Vector3(breath * 2.5f * idle, sway * 7f * idle, 0f));
             Set(_head, Vector3.zero, p.head + new Vector3(-breath * 2f * idle, sway * 4f * idle, 0f));
-            Set(_jaw, Vector3.zero, p.jaw + new Vector3(Mathf.Max(0f, breath) * 5f * idle, 0f, 0f));
+            float jawOpen = p.jaw.x + Mathf.Max(0f, breath) * 5f * idle + _biteChomp * 42f;
+            Set(_jaw, Vector3.zero, new Vector3(jawOpen, p.jaw.y, p.jaw.z));
+            // Lower fangs only visible once the jaw actually opens (no poking through closed chin).
+            if (_lowerFangRenderers != null)
+            {
+                bool show = jawOpen > 14f || _biteChomp > 0.2f;
+                for (int i = 0; i < _lowerFangRenderers.Length; i++)
+                    if (_lowerFangRenderers[i] != null) _lowerFangRenderers[i].enabled = show;
+            }
             Set(_armL, Vector3.zero, p.armL + new Vector3(breath * 4f * idle, 0f, 0f));
             Set(_armR, Vector3.zero, p.armR + new Vector3(-breath * 4f * idle, 0f, 0f));
             Set(_foreL, Vector3.zero, p.foreL);

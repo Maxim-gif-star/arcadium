@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -22,17 +22,16 @@ namespace Arcadium
         public Text deathBanner;
         public GameObject deathOverlay;
 
-        [Header("Super (bracelet) - respawn / restart ability")]
+        [Header("Super (bracelet) - optional mid-fight reset (R)")]
         public float superCooldown = 12f;
         public float superPulseSeconds = 0.85f;
-        [Tooltip("After a death the player is brought back automatically only if Super is not pressed within this time.")]
-        public float autoRespawnSeconds = 8f;
+        [Tooltip("Unused: natural death auto-returns without a keypress.")]
+        public float autoRespawnSeconds = 0.5f;
 
         float _superReadyAt;
         float _fallTimer;
         bool _handlingDeath;
         bool _awaitingSuper;
-        bool _superRequested;
         public float SuperCooldownRemaining { get { return Mathf.Max(0f, _superReadyAt - Time.time); } }
         public bool AwaitingSuper { get { return _awaitingSuper; } }
         CharacterController _playerCc;
@@ -43,6 +42,9 @@ namespace Arcadium
             AudioDirector.EnsureExists();
             ResolveRefs();
             ColosseumBuilder.UpgradeIfNeeded(transform);
+            ColosseumBuilder.EnsureThickFloor(transform);
+            var colo = transform.Find("Colosseum");
+            if (colo != null) ColosseumBuilder.EnsureColumnColliders(colo);
             // Older serialized scenes had a deep void kill plane; always keep it tight under the floor.
             if (fallKillY < -0.3f) fallKillY = -0.15f;
             if (fallGraceSeconds > 0.1f) fallGraceSeconds = 0f;
@@ -81,7 +83,13 @@ namespace Arcadium
 
         void Update()
         {
-            if (!PauseMenu.IsPaused && GameSettings.Down(GameAction.Super)) RequestSuper();
+            // Fight-reset / Super (default R). Blocked after boss finale / menu return.
+            if (!PauseMenu.IsPaused && GameSettings.Down(GameAction.Super))
+            {
+                if (boss == null) boss = FindObjectOfType<BossController>();
+                if (boss == null || !boss.IsDead)
+                    RequestSuper();
+            }
             if (_handlingDeath || playerHealth == null || playerHealth.IsDead) return;
             if (_playerTx == null) return;
 
@@ -102,6 +110,15 @@ namespace Arcadium
         void StartFight()
         {
             if (boss == null) boss = FindObjectOfType<BossController>();
+            if (GameProgress.PendingMode == GameProgress.Mode.Waves)
+            {
+                var waves = WavesController.Ensure(boss);
+                waves.player = FindObjectOfType<PlayerCombat>();
+                waves.Begin();
+                // Consume so a later Super/reset does not re-enter waves by accident mid-story.
+                GameProgress.PendingMode = GameProgress.Mode.Story;
+                return;
+            }
             boss?.BeginFight();
         }
 
@@ -114,64 +131,58 @@ namespace Arcadium
         IEnumerator DeathRespawnRoutine()
         {
             _handlingDeath = true;
+            _awaitingSuper = false;
             if (playerMotor != null) playerMotor.SetControl(false);
 
-            float shown = 0f;
+            // Brief death beat (hands / bracelet FX), then auto-return - no keypress required.
             var hands = FindObjectOfType<FpsHands>();
-            if (hands != null && hands.isActiveAndEnabled)
-            {
-                shown = hands.deathActivationSeconds;
-                yield return new WaitForSeconds(shown);
-            }
+            if (hands != null && hands.isActiveAndEnabled && hands.deathActivationSeconds > 0f)
+                yield return new WaitForSeconds(hands.deathActivationSeconds);
+            else
+                yield return new WaitForSeconds(0.55f);
 
             if (deathOverlay != null) deathOverlay.SetActive(true);
             if (deathBanner != null)
             {
-                deathBanner.text = "YOU FELL\nPress [" + GameSettings.KeyLabel(GameSettings.Get(GameAction.Super)) + "] — SUPER: the bracelet returns you to the fight";
+                deathBanner.text = "YOU FELL\nReturning to the fight...";
                 deathBanner.fontSize = 38;
                 deathBanner.horizontalOverflow = HorizontalWrapMode.Overflow;
                 deathBanner.verticalOverflow = VerticalWrapMode.Overflow;
                 deathBanner.gameObject.SetActive(true);
             }
 
-            _awaitingSuper = true;
-            _superRequested = false;
-            float waited = 0f;
-            while (waited < autoRespawnSeconds)
-            {
-                if (waited > 0.35f && _superRequested) break;
-                waited += Time.deltaTime;
-                yield return null;
-            }
-            _awaitingSuper = false;
-            bool byQ = _superRequested;
+            yield return new WaitForSeconds(0.45f);
 
             RespawnPlayer();
-            if (byQ) ResetBossFight();
+            if (playerHealth != null) playerHealth.ResetHearts();
+            // Natural death always restarts the encounter (R is only for optional mid-fight reset).
+            ResetBossFight();
 
             if (deathBanner != null) deathBanner.gameObject.SetActive(false);
             if (deathOverlay != null) deathOverlay.SetActive(false);
 
-            if (playerHealth != null) playerHealth.ResetHearts();
             if (playerMotor != null) playerMotor.SetControl(true);
 
             _fallTimer = 0f;
             _handlingDeath = false;
         }
 
-        /// <summary>Super pressed: while dead it returns the player to the fight, while alive it pulses the bracelet and restarts at the spawn.</summary>
+        /// <summary>
+        /// Mid-fight optional reset (default R). After natural death, respawn is automatic - no key needed.
+        /// Blocked once the boss finale has started.
+        /// </summary>
         public void RequestSuper()
         {
-            if (playerHealth != null && playerHealth.IsDead)
-            {
-                if (_awaitingSuper) _superRequested = true;
-                return;
-            }
+            if (boss == null) boss = FindObjectOfType<BossController>();
+            if (boss != null && boss.IsDead) return;
+            // Death path auto-restarts; ignore Super while the death routine is running.
+            if (playerHealth != null && playerHealth.IsDead) return;
             if (!_handlingDeath) TrySuper();
         }
 
         void TrySuper()
         {
+            if (boss != null && boss.IsDead) return;
             if (playerHealth == null || playerHealth.IsDead) return;
             if (Time.time < _superReadyAt) return;
             _superReadyAt = Time.time + superCooldown;

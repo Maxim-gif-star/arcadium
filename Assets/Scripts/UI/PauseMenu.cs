@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -61,7 +61,8 @@ namespace Arcadium
         {
             if (!mainMenuMode) return;
             AudioDirector.EnsureExists();
-            AudioDirector.Instance?.PlayWaveMusic(1);
+            // Hub = silence after fights (no white-noise amb / leftover BGM). UI clicks only.
+            AudioDirector.Instance?.SilenceHub();
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             _root.SetActive(true);
@@ -249,24 +250,56 @@ namespace Arcadium
 
         GameObject BuildMenuMain()
         {
-            var panel = NewPanel("MenuPanel", new Vector2(520f, 360f));
+            var panel = NewPanel("MenuPanel", new Vector2(520f, 440f));
             AddTitle(panel.transform, "ARCADIUM", 84f);
             AddButton(panel.transform, "Play", StartGame);
+            AddWavesButton(panel.transform);
             AddButton(panel.transform, "Settings", () => ShowPage(Page.Settings));
             return panel;
+        }
+
+        void AddWavesButton(Transform parent)
+        {
+            bool unlocked = GameProgress.StoryCleared;
+            string label = unlocked ? "Waves" : "Waves  (locked)";
+            AddButton(parent, label, () =>
+            {
+                if (!GameProgress.StoryCleared)
+                {
+                    AudioDirector.Instance?.PlayUiClick();
+                    return;
+                }
+                StartWaves();
+            });
+            // Subtitle under Waves.
+            var sub = NewText(parent, "WavesSub", unlocked ? "Survival" : "Clear story once to unlock", 18, TextAnchor.MiddleCenter);
+            sub.color = new Color(0.75f, 0.8f, 0.95f, 0.75f);
+            var le = sub.gameObject.AddComponent<LayoutElement>();
+            le.preferredHeight = 22f;
         }
 
         void StartGame()
         {
             Time.timeScale = 1f;
             IsPaused = false;
+            GameProgress.PendingMode = GameProgress.Mode.Story;
             SceneManager.LoadScene("Boot");
+        }
+
+        void StartWaves()
+        {
+            Time.timeScale = 1f;
+            IsPaused = false;
+            GameProgress.PendingMode = GameProgress.Mode.Waves;
+            AudioDirector.Instance?.SilenceHub();
+            SceneManager.LoadScene("Arena");
         }
 
         void ToMainMenu()
         {
             Time.timeScale = 1f;
             IsPaused = false;
+            AudioDirector.Instance?.SilenceHub();
             SceneManager.LoadScene("MainMenu");
         }
 
@@ -492,7 +525,7 @@ namespace Arcadium
             {
                 var trigger = go.AddComponent<EventTrigger>();
                 var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
-                entry.callback.AddListener(_ => AudioDirector.Instance?.PlayBite());
+                entry.callback.AddListener(_ => AudioDirector.Instance?.PlayUiClick());
                 trigger.triggers.Add(entry);
             }
             return s;
@@ -609,22 +642,22 @@ namespace Arcadium
             if (PauseMenu.IsPaused) { _text.text = ""; return; }
 
             string key = GameSettings.KeyLabel(GameSettings.Get(GameAction.Super));
-            if (_director != null && _director.AwaitingSuper)
+            // Death auto-returns; hint is only for optional mid-fight reset.
+            if (_health != null && _health.IsDead)
             {
-                float pulse = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 6f);
-                _text.text = "Press [" + key + "] — SUPER";
-                _text.color = new Color(1f, 0.92f, 0.45f, pulse);
+                _text.text = "Returning to the fight...";
+                _text.color = new Color(1f, 0.85f, 0.55f, 0.9f);
                 return;
             }
             float cd = _director != null ? _director.SuperCooldownRemaining : 0f;
             if (cd > 0.05f)
             {
-                _text.text = "[" + key + "] SUPER — " + Mathf.CeilToInt(cd) + "s";
+                _text.text = "[" + key + "] RESET - " + Mathf.CeilToInt(cd) + "s";
                 _text.color = new Color(0.75f, 0.75f, 0.85f, 0.8f);
             }
             else
             {
-                _text.text = "[" + key + "] SUPER: bracelet — return to fight";
+                _text.text = "[" + key + "] optional fight reset";
                 _text.color = new Color(0.55f, 0.95f, 1f, 0.9f);
             }
         }

@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR
+#if UNITY_EDITOR
 using System.IO;
 using System.Linq;
 using Arcadium;
@@ -81,6 +81,9 @@ namespace Arcadium.Editor
             // v2 art may replace files; v1 store sprites still carry baked checkerboards, so they only fill gaps
             // and never overwrite the cleaned PNGs already in the project.
             TryCopyStoreTree(Path.Combine(StoreArtRoot, "v2", "sprites"), ArtRoot + "/Sprites", true);
+            // Curl ball + FPS hands from Art character drops.
+            TryCopyStoreTree(Path.Combine(StoreArtRoot, "v2", "characters"), ArtRoot + "/Sprites", true);
+            SyncCurlCharactersToStreamingAssets();
             TryCopyStoreTree(Path.Combine(StoreArtRoot, "v2", "ui"), UiRoot, true);
             TryCopyStoreTree(Path.Combine(StoreArtRoot, "sprites"), ArtRoot + "/Sprites", false);
             TryCopyStoreTree(Path.Combine(StoreArtRoot, "cutscenes", "webgl"), ArtRoot + "/Cutscenes/WebGL", false);
@@ -90,6 +93,31 @@ namespace Arcadium.Editor
             foreach (var n in new[] { "cutscene-intro-ezhidze-krosh.jpg", "cutscene-krosh-intro.jpg", "cutscene-krosh.jpg", "cutscene-krosh-ghost.jpg", "cutscene-intro-krosh.jpg" })
                 CopyV2Cutscene(n, "Assets/Resources/cs_krosh_backdrop.jpg");
             AssetDatabase.Refresh();
+        }
+
+        static void SyncCurlCharactersToStreamingAssets()
+        {
+            string srcDir = Path.Combine(StoreArtRoot, "v2", "characters");
+            string dstDir = Path.Combine(Application.dataPath, "StreamingAssets", "art", "characters");
+            if (!Directory.Exists(srcDir)) return;
+            Directory.CreateDirectory(dstDir);
+            foreach (var name in new[]
+                     {
+                         "ezhidze-curl-ball.png",
+                         "ezhidze-curl-ball-front.png",
+                         "ezhidze-curl-ball-top.png",
+                         "ezhidze-curl-turnaround-3x1.png",
+                         "ezhidze-fps-hands-bracelet.png"
+                     })
+            {
+                string src = Path.Combine(srcDir, name);
+                if (!File.Exists(src)) continue;
+                File.Copy(src, Path.Combine(dstDir, name), true);
+                // Keep FPS billboard path in sync (CreateBillboard uses ArtRoot/Sprites/...).
+                string spriteDst = Path.Combine(Application.dataPath, "Arcadium", "Art", "Sprites", name);
+                Directory.CreateDirectory(Path.GetDirectoryName(spriteDst) ?? ".");
+                File.Copy(src, spriteDst, true);
+            }
         }
 
         static void CopyV2Cutscene(string fileName, string dstAssetPath)
@@ -208,7 +236,7 @@ namespace Arcadium.Editor
             PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.None;
             PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.WebGL, ManagedStrippingLevel.High);
-            // First interactive scene must stay lean — MainMenu only.
+            // First interactive scene must stay lean - MainMenu only.
             var scenes = new[]
             {
                 new EditorBuildSettingsScene(MenuPath, true),
@@ -338,7 +366,7 @@ namespace Arcadium.Editor
 
         static void BindAudioResources()
         {
-            // Heavy music / amb beds → StreamingAssets (async at runtime). Keep only short SFX in Resources.
+            // Heavy music / amb beds > StreamingAssets (async at runtime). Keep only short SFX in Resources.
             CopyToStreaming("audio/bgm_wave1.mp3", AudioRoot + "/Music/menacing-otherworld.mp3");
             CopyToStreaming("audio/bgm_wave2.mp3", AudioRoot + "/Music/the-9th-circle.mp3");
             CopyToStreaming("audio/bgm_wave3.ogg", AudioRoot + "/Music/heavy-boss-battle-1.ogg");
@@ -459,7 +487,7 @@ namespace Arcadium.Editor
             var canvasGo = CreateCanvas("BootCanvas");
             canvasGo.transform.SetParent(root.transform);
 
-            // Letterbox stage — black canvas; poster FitInParent so full subject is visible.
+            // Letterbox stage - black canvas; poster FitInParent so full subject is visible.
             var stage = new GameObject("PosterStage", typeof(RectTransform), typeof(Image));
             stage.transform.SetParent(canvasGo.transform, false);
             Stretch(stage.GetComponent<RectTransform>());
@@ -482,7 +510,7 @@ namespace Arcadium.Editor
             else
                 fit.aspectRatio = 16f / 9f;
 
-            // Soft bottom vignette only — no title captions burned over the art.
+            // Soft bottom vignette only - no title captions burned over the art.
             var vignette = new GameObject("BottomVignette", typeof(RectTransform), typeof(Image));
             vignette.transform.SetParent(canvasGo.transform, false);
             var vRt = vignette.GetComponent<RectTransform>();
@@ -551,7 +579,7 @@ namespace Arcadium.Editor
             CreatePointLight(arenaRoot.transform, "NeonCyan2", new Vector3(7f, 3.5f, -5f),
                 new Color(0.35f, 0.9f, 1f), 1.4f, 14f);
 
-            // Boss (billboards OK) — prefer full-body sprite when Art drops it.
+            // Boss (billboards OK) - prefer full-body sprite when Art drops it.
             var bossAnchor = new GameObject("BossAnchor");
             bossAnchor.transform.SetParent(arenaRoot.transform);
             bossAnchor.transform.position = Vector3.zero;
@@ -574,13 +602,13 @@ namespace Arcadium.Editor
             var boss = bossAnchor.AddComponent<BossController>();
             boss.platform = platform.transform;
             boss.bodyBillboard = body.transform;
-            boss.maxHp = 40f;
+            boss.maxHp = 60f;
             boss.hp = 40f;
 
             CreateBiteable(body.transform, "Boss_Biteable_Chest", new Vector3(0f, 0.2f, -0.2f), new Vector3(2.6f, 2.8f, 2f), "chest", 1.2f);
             CreateBiteable(body.transform, "Boss_Biteable_Arm", new Vector3(2.1f, -0.6f, -0.2f), new Vector3(1.8f, 2.2f, 2f), "arm", 1f);
 
-            boss.cubeZone = CreateHitZone(bossAnchor.transform, "Boss_Hit_Cube", BossAttackKind.CubeSlam, 0.5f,
+            boss.cubeZone = CreateHitZone(bossAnchor.transform, "Boss_Hit_Cube", BossAttackKind.CubeSlam, 1.5f,
                 new Vector3(0f, 0.5f, 0f), new Vector3(10f, 1.2f, 10f));
             boss.tailZone = CreateHitZone(bossAnchor.transform, "Boss_Hit_Tail", BossAttackKind.Tail, 1f,
                 new Vector3(0f, 1.2f, -4f), new Vector3(8f, 2f, 4f));
@@ -668,12 +696,8 @@ namespace Arcadium.Editor
             overlay.SetActive(false);
             combat.reflectOverlay = overlay;
 
-            var curl = CreateVfxQuad("CurlFX", ArtRoot + "/Sprites/vfx-curl-ball.png",
-                Vector3.zero, new Vector3(1.2f, 1.2f, 1f));
-            curl.transform.SetParent(camGo.transform, false);
-            curl.transform.localPosition = new Vector3(0f, 0f, 0.8f);
-            curl.SetActive(false);
-            combat.curlFx = curl;
+            // Curl is procedural 3D EzhidzeCurlBall only - do NOT spawn CurlFX Art quads.
+            combat.curlFx = null;
 
             var finaleLineGo = CreateText(canvas.transform, "FinaleLine", "", 36, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.55f), new Vector2(0.5f, 0.55f), new Vector2(1100, 100));
@@ -759,7 +783,7 @@ namespace Arcadium.Editor
             CreatePointLight(arenaRoot.transform, "BossGlow", new Vector3(0f, 7f, 0f),
                 new Color(0.7f, 0.3f, 1f), 1.6f, 16f);
 
-            // --- Boss: purple T-rex floating inside a glowing cube aura.
+            // --- Boss: purple T-rex on opaque cover-style cube (legs only); flies with pedestal.
             var bossAnchor = new GameObject("BossAnchor");
             bossAnchor.transform.SetParent(arenaRoot.transform);
             bossAnchor.transform.position = Vector3.zero;
@@ -771,20 +795,20 @@ namespace Arcadium.Editor
 
             var rigGo = new GameObject("ArkavrikRig");
             rigGo.transform.SetParent(platform.transform, false);
-            // Feet near cube floor; torso fills the glowing shell.
-            rigGo.transform.localPosition = new Vector3(0f, ArkavrikRig.CubeCenterY - 3.1f, 0f);
-            rigGo.transform.localScale = Vector3.one * 0.72f;
+            // Feet on shell floor; open-top walls hide legs; torso sticks out.
+            rigGo.transform.localPosition = new Vector3(0f, ArkavrikRig.CubeFloor + 0.02f, 0f);
+            rigGo.transform.localScale = Vector3.one * 0.85f;
             var rig = rigGo.AddComponent<ArkavrikRig>();
 
             var boss = bossAnchor.AddComponent<BossController>();
             boss.platform = platform.transform;
             boss.rig = rig;
-            boss.platformTop = ArkavrikRig.CubeCenterY;
+            boss.platformTop = ArkavrikRig.CubeTopY;
             boss.platformHalf = ArkavrikRig.CubeSize * 0.5f;
             boss.hoverIdleY = 1.6f;
             boss.hoverMeleeY = 0.15f;
             boss.hoverLaserY = 7.5f;
-            boss.maxHp = 40f;
+            boss.maxHp = 60f;
             boss.hp = 40f;
 
             boss.clawVfx = CreateVfxQuad("VFX_ClawSlash", ArtRoot + "/Sprites/vfx-claw-slash.png",
@@ -867,12 +891,8 @@ namespace Arcadium.Editor
             overlay.SetActive(false);
             combat.reflectOverlay = overlay;
 
-            var curl = CreateVfxQuad("CurlFX", ArtRoot + "/Sprites/vfx-curl-ball.png",
-                Vector3.zero, new Vector3(1.2f, 1.2f, 1f));
-            curl.transform.SetParent(camGo.transform, false);
-            curl.transform.localPosition = new Vector3(0f, 0f, 0.8f);
-            curl.SetActive(false);
-            combat.curlFx = curl;
+            // Curl is procedural 3D EzhidzeCurlBall only - do NOT spawn CurlFX Art quads.
+            combat.curlFx = null;
 
             var finaleLineGo = CreateText(canvas.transform, "FinaleLine", "", 36, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.55f), new Vector2(0.5f, 0.55f), new Vector2(1100, 100));
@@ -985,7 +1005,7 @@ namespace Arcadium.Editor
             curb.transform.position = new Vector3(0f, 0.25f, 0f);
             curb.transform.localScale = new Vector3(22.6f, 0.2f, 22.6f);
             Object.DestroyImmediate(curb.GetComponent<CapsuleCollider>());
-            // Hollow look: thin ring via scaled torus approximation — use outer wall instead.
+            // Hollow look: thin ring via scaled torus approximation - use outer wall instead.
             ApplyMat(curb, stoneDark);
             // Don't block movement: remove collider on decorative curb visual by making it trigger-less and destroy collider
             Object.DestroyImmediate(curb.GetComponent<Collider>());
@@ -1085,7 +1105,7 @@ namespace Arcadium.Editor
             ApplyMat(gallery, stoneDark);
             SetLayer(gallery, "Arena");
 
-            // Inner void under gallery — approximate with inverted scale not possible; leave solid ring look via dark under-trim
+            // Inner void under gallery - approximate with inverted scale not possible; leave solid ring look via dark under-trim
             var underTrim = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             underTrim.name = "GalleryTrim";
             underTrim.transform.SetParent(root);
@@ -1113,7 +1133,7 @@ namespace Arcadium.Editor
                 SetLayer(d, "Arena");
             }
 
-            // Ground kill volume marker (invisible) — logic is Y-based; add solid safety plane far below? skip.
+            // Ground kill volume marker (invisible) - logic is Y-based; add solid safety plane far below? skip.
             // Optional under-arena void visual
             var voidPlane = GameObject.CreatePrimitive(PrimitiveType.Quad);
             voidPlane.name = "AbyssPlane";
@@ -1169,7 +1189,7 @@ namespace Arcadium.Editor
 
         static void WireAudio(AudioDirector audio)
         {
-            // Do NOT serialize music / long amb beds into scenes — they live in StreamingAssets
+            // Do NOT serialize music / long amb beds into scenes - they live in StreamingAssets
             // and load async (keeps the first WebGL data blob ~14 MB lighter).
             audio.wave1Music = null;
             audio.wave2Music = null;
@@ -1340,7 +1360,7 @@ namespace Arcadium.Editor
             }
             else
             {
-                // Opaque fallback — never leave missing-texture checkerboard.
+                // Opaque fallback - never leave missing-texture checkerboard.
                 mat = MakeOpaqueMat(fallback, 0f, 0.4f, null);
             }
             renderer.sharedMaterial = mat;

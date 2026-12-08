@@ -83,10 +83,10 @@ namespace Arcadium
                     Vector3 colBase = Ring(seam, innerFaceR - 0.15f, 0f);
                     ArcFx.Prim(PrimitiveType.Cube, "ColPlinth_" + i, decor,
                         colBase + Vector3.up * 0.22f, new Vector3(0f, seamYaw, 0f),
-                        new Vector3(1.15f, 0.44f, 1.15f), stoneDark);
+                        new Vector3(1.15f, 0.44f, 1.15f), stoneDark, true, ArenaLayer);
                     ArcFx.Prim(PrimitiveType.Cylinder, "ColShaft_" + i, decor,
                         colBase + Vector3.up * 2.15f, new Vector3(0f, seamYaw, 0f),
-                        new Vector3(0.72f, 1.85f, 0.72f), stoneLight);
+                        new Vector3(0.72f, 1.85f, 0.72f), stoneLight, true, ArenaLayer);
                     for (int f = 0; f < 4; f++)
                     {
                         float fa = seam + f * (Mathf.PI * 0.5f);
@@ -96,20 +96,54 @@ namespace Arcadium
                     }
                     ArcFx.Prim(PrimitiveType.Cylinder, "ColNeck_" + i, decor,
                         colBase + Vector3.up * 4.05f, new Vector3(0f, seamYaw, 0f),
-                        new Vector3(0.78f, 0.12f, 0.78f), stoneDark);
+                        new Vector3(0.78f, 0.12f, 0.78f), stoneDark, true, ArenaLayer);
                     ArcFx.Prim(PrimitiveType.Cube, "ColAbacus_" + i, decor,
                         colBase + Vector3.up * 4.35f, new Vector3(0f, seamYaw, 0f),
-                        new Vector3(1.25f, 0.28f, 1.25f), stoneDark);
+                        new Vector3(1.25f, 0.28f, 1.25f), stoneDark, true, ArenaLayer);
                     ArcFx.Prim(PrimitiveType.Cylinder, "ColEchinus_" + i, decor,
                         colBase + Vector3.up * 4.18f, new Vector3(0f, seamYaw, 0f),
-                        new Vector3(1.05f, 0.16f, 1.05f), stoneLight);
+                        new Vector3(1.05f, 0.16f, 1.05f), stoneLight, true, ArenaLayer);
                 }
             }
+
+            EnsureColumnColliders(colo);
 
             if (needsDebris)
             {
                 ArcFx.Kill(debris.gameObject);
                 BuildDebris(colo, stoneLight, null);
+            }
+        }
+
+        /// <summary>
+        /// Runtime: any ColPlinth / ColShaft / ColAbacus without a non-trigger collider gets one
+        /// so the player cannot walk through decorative columns in older scenes.
+        /// </summary>
+        public static void EnsureColumnColliders(Transform coloRoot)
+        {
+            if (coloRoot == null) return;
+            foreach (var t in coloRoot.GetComponentsInChildren<Transform>(true))
+            {
+                string n = t.name;
+                bool structural = n.StartsWith("ColPlinth_") || n.StartsWith("ColShaft_")
+                    || n.StartsWith("ColAbacus_") || n.StartsWith("ColNeck_")
+                    || n.StartsWith("ColEchinus_") || n.StartsWith("Pilaster_");
+                if (!structural) continue;
+
+                var col = t.GetComponent<Collider>();
+                if (col == null)
+                {
+                    // BoxCollider auto-fits mesh bounds; non-trigger so CharacterController collides.
+                    var box = t.gameObject.AddComponent<BoxCollider>();
+                    box.isTrigger = false;
+                    col = box;
+                }
+                else
+                {
+                    col.isTrigger = false;
+                    col.enabled = true;
+                }
+                ArcFx.SafeLayer(t.gameObject, ArenaLayer);
             }
         }
 
@@ -122,22 +156,54 @@ namespace Arcadium
             }
         }
 
+        // Stamp: slice-waves-peace-v25 — thicker floor so feet cannot punch through the texture.
+        public const float FloorThickness = 2.4f;
+
         static void BuildFloor(Transform root, Material floorMat, Material neonCyan, Material neonMagenta)
         {
+            // Visual slab: top face stays at FloorTopY (0); thickness extends downward.
+            float half = FloorThickness * 0.5f;
             var floor = ArcFx.Prim(PrimitiveType.Cylinder, "ArenaFloor", root,
-                new Vector3(0f, -0.5f, 0f), Vector3.zero, new Vector3(29.2f, 0.5f, 29.2f), floorMat, false, ArenaLayer);
+                new Vector3(0f, -half, 0f), Vector3.zero,
+                new Vector3(29.2f, half, 29.2f), floorMat, false, ArenaLayer);
 
-            // Box collider wider than the whole building: nothing can slip under the pit.
+            // Wide solid collider under the walk surface (top at y=0).
             var solid = new GameObject("FloorSolid");
             solid.transform.SetParent(root, false);
-            solid.transform.localPosition = new Vector3(0f, -1f, 0f);
+            solid.transform.localPosition = new Vector3(0f, -half, 0f);
             var box = solid.AddComponent<BoxCollider>();
-            box.size = new Vector3(70f, 2f, 70f);
+            box.size = new Vector3(70f, FloorThickness, 70f);
             ArcFx.SafeLayer(solid, ArenaLayer);
 
             MakeFloorRing(root, "FloorRing_Inner", 3.5f, new Color(0.25f, 0.95f, 1f, 0.9f), 0.14f);
             MakeFloorRing(root, "FloorRing_Mid", 7.2f, new Color(0.6f, 0.35f, 1f, 0.55f), 0.1f);
             MakeFloorRing(root, "FloorRing_Outer", 11.9f, new Color(1f, 0.25f, 0.85f, 0.85f), 0.14f);
+        }
+
+        /// <summary>Runtime thicken for already-baked Arena scenes without a full rebuild.</summary>
+        public static void EnsureThickFloor(Transform arenaRoot)
+        {
+            if (arenaRoot == null) return;
+            var colo = arenaRoot.Find("Colosseum");
+            if (colo == null) return;
+            float half = FloorThickness * 0.5f;
+
+            var floor = colo.Find("ArenaFloor");
+            if (floor != null)
+            {
+                floor.localPosition = new Vector3(0f, -half, 0f);
+                var s = floor.localScale;
+                // Unity cylinder default height is 2 → world thickness = 2 * scale.y.
+                floor.localScale = new Vector3(Mathf.Max(s.x, 29.2f), half, Mathf.Max(s.z, 29.2f));
+            }
+
+            var solid = colo.Find("FloorSolid");
+            if (solid != null)
+            {
+                solid.localPosition = new Vector3(0f, -half, 0f);
+                var box = solid.GetComponent<BoxCollider>();
+                if (box != null) box.size = new Vector3(70f, FloorThickness, 70f);
+            }
         }
 
         static void MakeFloorRing(Transform root, string name, float radius, Color color, float width)
@@ -195,7 +261,7 @@ namespace Arcadium
                 float yaw = a * Mathf.Rad2Deg;
                 float w = ChordWidth(WallOuterRadius, count);
 
-                // Solid wall segment — the real collider enclosing the pit.
+                // Solid wall segment - the real collider enclosing the pit.
                 ArcFx.Prim(PrimitiveType.Cube, "Wall_" + i, walls.transform,
                     Ring(a, centerR, WallHeight * 0.5f), new Vector3(0f, yaw, 0f),
                     new Vector3(w, WallHeight, thick), stone, true, ArenaLayer);
@@ -217,13 +283,14 @@ namespace Arcadium
                 float seam = (i + 0.5f) / count * Mathf.PI * 2f;
                 float seamYaw = seam * Mathf.Rad2Deg;
                 Vector3 colBase = Ring(seam, innerFaceR - 0.15f, 0f);
+                // Structural parts keep non-trigger colliders so the player cannot walk through.
                 ArcFx.Prim(PrimitiveType.Cube, "ColPlinth_" + i, decor.transform,
                     colBase + Vector3.up * 0.22f, new Vector3(0f, seamYaw, 0f),
-                    new Vector3(1.15f, 0.44f, 1.15f), stoneDark);
+                    new Vector3(1.15f, 0.44f, 1.15f), stoneDark, true, ArenaLayer);
                 ArcFx.Prim(PrimitiveType.Cylinder, "ColShaft_" + i, decor.transform,
                     colBase + Vector3.up * 2.15f, new Vector3(0f, seamYaw, 0f),
-                    new Vector3(0.72f, 1.85f, 0.72f), stoneLight);
-                // Fluting suggestion — thin vertical ribs.
+                    new Vector3(0.72f, 1.85f, 0.72f), stoneLight, true, ArenaLayer);
+                // Fluting suggestion - thin vertical ribs (visual only).
                 for (int f = 0; f < 4; f++)
                 {
                     float fa = seam + f * (Mathf.PI * 0.5f);
@@ -233,13 +300,13 @@ namespace Arcadium
                 }
                 ArcFx.Prim(PrimitiveType.Cylinder, "ColNeck_" + i, decor.transform,
                     colBase + Vector3.up * 4.05f, new Vector3(0f, seamYaw, 0f),
-                    new Vector3(0.78f, 0.12f, 0.78f), stoneDark);
+                    new Vector3(0.78f, 0.12f, 0.78f), stoneDark, true, ArenaLayer);
                 ArcFx.Prim(PrimitiveType.Cube, "ColAbacus_" + i, decor.transform,
                     colBase + Vector3.up * 4.35f, new Vector3(0f, seamYaw, 0f),
-                    new Vector3(1.25f, 0.28f, 1.25f), stoneDark);
+                    new Vector3(1.25f, 0.28f, 1.25f), stoneDark, true, ArenaLayer);
                 ArcFx.Prim(PrimitiveType.Cylinder, "ColEchinus_" + i, decor.transform,
                     colBase + Vector3.up * 4.18f, new Vector3(0f, seamYaw, 0f),
-                    new Vector3(1.05f, 0.16f, 1.05f), stoneLight);
+                    new Vector3(1.05f, 0.16f, 1.05f), stoneLight, true, ArenaLayer);
 
                 // Cornice ledge on top (visual only).
                 ArcFx.Prim(PrimitiveType.Cube, "Cornice_" + i, decor.transform,
@@ -361,7 +428,7 @@ namespace Arcadium
 
         static void BuildDebris(Transform root, Material stoneLight, Texture debrisTex)
         {
-            // Cover: ruined column drums / capitals only — no casual cube clutter.
+            // Cover: ruined column drums / capitals only - no casual cube clutter.
             var debris = new GameObject("CoverAndDebris");
             debris.transform.SetParent(root, false);
             var mat = debrisTex != null ? ArcFx.Lit(new Color(0.4f, 0.36f, 0.42f), 0.15f, 0.05f, debrisTex) : stoneLight;

@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -86,6 +86,28 @@ namespace Arcadium
             if (_amb != null) _amb.Stop();
         }
 
+        /// <summary>
+        /// Hub / MainMenu after a fight: kill music, poison-rain amb, and any leftover bed/hiss.
+        /// Settings UI clicks still use PlaySfx / PlayUiClick. Stamp: slice-waves-peace-v25
+        /// </summary>
+        public void SilenceHub()
+        {
+            _pendingWave = -1;
+            if (_music != null)
+            {
+                _music.Stop();
+                _music.clip = null;
+            }
+            if (_amb != null)
+            {
+                _amb.Stop();
+                _amb.clip = null;
+            }
+        }
+
+        /// <summary>Short UI click for menu buttons (reuses bite click as the settings click).</summary>
+        public void PlayUiClick() => PlaySfx(bite, 0.45f);
+
         public void ApplyVolumes()
         {
             if (_music != null) _music.volume = MusicBase * GameSettings.MusicVolume;
@@ -140,20 +162,37 @@ namespace Arcadium
 #if UNITY_EDITOR || UNITY_STANDALONE
             if (!File.Exists(path)) yield break;
 #endif
-            // Uri encodes Cyrillic / spaces correctly (project lives under Хакатончики).
+            // Uri.AbsoluteUri encodes non-ASCII path segments (project folder may be non-English).
             string url = path.Contains("://") ? path : new System.Uri(path).AbsoluteUri;
             using (var req = UnityWebRequestMultimedia.GetAudioClip(url, type))
             {
-                ((DownloadHandlerAudioClip)req.downloadHandler).streamAudio = true;
+                // streamAudio=false: MPEG/OGG stream mode often fails silently on Windows / WebGL.
+                ((DownloadHandlerAudioClip)req.downloadHandler).streamAudio = false;
                 yield return req.SendWebRequest();
                 if (req.result != UnityWebRequest.Result.Success)
                 {
-                    Debug.LogWarning("[AudioDirector] Deferred load failed: " + relativePath + " — " + req.error);
+                    Debug.LogWarning("[AudioDirector] Deferred load failed: " + relativePath + " - " + req.error);
                     yield break;
                 }
                 var clip = DownloadHandlerAudioClip.GetContent(req);
-                if (clip != null) assign(clip);
+                if (clip != null)
+                {
+                    clip.name = Path.GetFileNameWithoutExtension(relativePath);
+                    assign(clip);
+                }
             }
+        }
+
+        /// <summary>
+        /// Fight BGM from StreamingAssets (project pack: menacing-otherworld / 9th-circle / heavy-boss).
+        /// Forces load + play so the arena never stays silent after cold start.
+        /// </summary>
+        public void EnsureFightMusic(int wave)
+        {
+            _pendingWave = wave;
+            if (!_loadingMusic && wave1Music == null && wave2Music == null && wave3Music == null)
+                StartCoroutine(LoadDeferredAudio());
+            PlayWaveMusic(wave);
         }
 
         public void PlayWaveMusic(int wave)
@@ -165,10 +204,17 @@ namespace Arcadium
                 3 => wave3Music != null ? wave3Music : (wave2Music != null ? wave2Music : wave1Music),
                 _ => wave1Music
             };
-            if (clip == null) return;
+            if (clip == null)
+            {
+                Debug.Log("[AudioDirector] Wave " + wave + " music not ready yet - will play when loaded.");
+                return;
+            }
             if (_music.clip == clip && _music.isPlaying) return;
             _music.clip = clip;
+            _music.loop = true;
+            _music.volume = MusicBase * GameSettings.MusicVolume;
             _music.Play();
+            Debug.Log("[AudioDirector] Playing fight BGM wave " + wave + " (" + clip.name + ")");
         }
 
         public void StopMusic()
@@ -195,11 +241,8 @@ namespace Arcadium
         {
             StopMusic();
             if (deathCue != null) PlaySfx(deathCue, 0.85f);
-            if (poisonRain != null)
-            {
-                _amb.clip = poisonRain;
-                _amb.Play();
-            }
+            // Do not start poison-rain amb bed — it leaked into MainMenu as white noise / hiss.
+            StopAmbient();
         }
 
         public static void EnsureExists()

@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR
+#if UNITY_EDITOR
 using System;
 using System.IO;
 using UnityEditor;
@@ -15,7 +15,7 @@ namespace Arcadium.Editor
     [InitializeOnLoad]
     public static class ArcadiumAutoBuild
     {
-        const string BuildVersion = "quaternius-trex-v8";
+        const string BuildVersion = "curl-toggle-v22";
         const string StampFile = "Library/ArcadiumSceneBuild.txt";
 
         static ArcadiumAutoBuild()

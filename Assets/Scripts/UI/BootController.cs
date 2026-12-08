@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -301,17 +301,18 @@ namespace Arcadium
                 },
                 new Beat
                 {
-                    tex = "cs_krosh",
+                    // Shadowed floating Arkavrik behind Ezhidze (no Sonic silhouette).
+                    tex = "cs_krosh_arkavrik_shadow",
                     backdrop = "cs_krosh_backdrop",
-                    portrait = true,
+                    portrait = false,
                     namePlate = "EZHIDZE\ncallsign \"KROSH\"",
                     lines = new[]
                     {
-                        "Private Ezhidze. Callsign — KROSH.",
+                        "Private Ezhidze. Callsign - KROSH.",
                         "Hedgehog elite: fox scientists rewrote his genes.",
                         "The family bracelet came from his ancestors."
                     },
-                    z0 = 0.62f, z1 = 0.5f, c0 = new Vector2(0.35f, 0.5f), c1 = new Vector2(0.6f, 0.5f)
+                    z0 = 0.95f, z1 = 0.72f, c0 = new Vector2(0.42f, 0.48f), c1 = new Vector2(0.55f, 0.5f)
                 },
                 new Beat
                 {
@@ -319,7 +320,7 @@ namespace Arcadium
                     lines = new[]
                     {
                         "I am Ezhidze's second self. I will guide you.",
-                        "When things get bad — I press the bracelet."
+                        "When things get bad - I press the bracelet."
                     },
                     z0 = 0.95f, z1 = 0.55f, c0 = new Vector2(0.5f, 0.5f), c1 = new Vector2(0.55f, 0.4f)
                 },
@@ -340,9 +341,9 @@ namespace Arcadium
                     lines = new[]
                     {
                         "EZHIDZE HAS TWO HEARTS. GUARD THEM.",
-                        "WASD — run.  Space — jump and double jump.",
-                        "LMB — bite and claw (melee only!).",
-                        "RMB — curl into a ball and reflect: +1 heart.",
+                        "WASD - run.  Space - jump.  R - Super / reset fight.",
+                        "LMB - bite and claw (melee only!).",
+                        "RMB - toggle curl ball (3rd person). Defense only. Move + jump. No attack.",
                         "Hit the legs and tail. Jump the waves. Keep moving."
                     }
                 },
